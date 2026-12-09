@@ -12,6 +12,9 @@ import { BattleSession } from "./battle/battleSession";
 import { rollWildEncounter } from "./battle/wildEncounter";
 import { startGymBattle } from "./game/gymChallenge";
 import { getSpecies } from "./data/speciesRegistry";
+import { loadSprites } from "./engine/sprites";
+
+void loadSprites();
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
 

@@ -1,12 +1,14 @@
 import type { Scene } from "../engine/game";
 import type { InputManager, Direction } from "../engine/input";
 import { Camera } from "../engine/camera";
-import { TILE_SIZE, TERRAIN_COLORS } from "../engine/tilemap";
+import { TILE_SIZE, TERRAIN_COLORS, type TerrainTile } from "../engine/tilemap";
 import { generateWorld, type GeneratedWorld, type TownInfo } from "./worldMapGenerator";
 import type { GameState } from "./gameState";
 import { badgeCount } from "./gameState";
 import { getEncounterTable } from "../data/encounterTables";
 import { getNode } from "../data/worldGraph";
+import { getTerrainImage, getDoorImage, getDecorImage, type DoorKind } from "../engine/sprites";
+import { drawTrainerSprite } from "../engine/trainerSprite";
 
 const STEP_SECONDS = 0.16; // time to slide one tile - classic-handheld-ish pace
 const ENCOUNTER_CHANCE_PER_STEP = 0.12;
@@ -18,15 +20,6 @@ export interface OverworldCallbacks {
   onHealing: (cityId: string) => void;
   onToast: (message: string) => void;
 }
-
-interface FacingGlyph {
-  Up: string;
-  Down: string;
-  Left: string;
-  Right: string;
-}
-
-const FACING_GLYPH: FacingGlyph = { Up: "^", Down: "v", Left: "<", Right: ">" };
 
 export class OverworldScene implements Scene {
   private world: GeneratedWorld;
@@ -183,11 +176,17 @@ export class OverworldScene implements Scene {
     for (let ty = startTileY; ty < startTileY + tilesDown; ty++) {
       for (let tx = startTileX; tx < startTileX + tilesAcross; tx++) {
         const tile = this.world.tilemap.get(tx, ty);
-        const terrain = tile?.terrain ?? "Void";
-        ctx.fillStyle = TERRAIN_COLORS[terrain];
+        const terrain: TerrainTile = tile?.terrain ?? "Void";
         const screenX = Math.round(tx * TILE_SIZE - topLeft.x);
         const screenY = Math.round(ty * TILE_SIZE - topLeft.y);
-        ctx.fillRect(screenX, screenY, TILE_SIZE, TILE_SIZE);
+        const image = getTerrainImage(terrain);
+        if (image) {
+          ctx.drawImage(image, screenX, screenY, TILE_SIZE, TILE_SIZE);
+        } else {
+          ctx.fillStyle = TERRAIN_COLORS[terrain];
+          ctx.fillRect(screenX, screenY, TILE_SIZE, TILE_SIZE);
+        }
+        if (terrain === "Grass") this.renderGrassDecor(ctx, tx, ty, screenX, screenY);
       }
     }
 
@@ -195,11 +194,24 @@ export class OverworldScene implements Scene {
     this.renderPlayer(ctx, width, height);
   }
 
+  /** A sparse, deterministic scatter of trees/bushes on open grass tiles - purely decorative (no collision change). */
+  private renderGrassDecor(ctx: CanvasRenderingContext2D, tx: number, ty: number, screenX: number, screenY: number): void {
+    const h = ((tx * 92821) ^ (ty * 68917)) >>> 0;
+    const roll = h % 23;
+    if (roll === 0) {
+      const tree = getDecorImage("Tree");
+      if (tree) ctx.drawImage(tree, screenX - TILE_SIZE * 0.1, screenY - TILE_SIZE * 0.5, TILE_SIZE * 1.2, TILE_SIZE * 1.2);
+    } else if (roll === 1) {
+      const bush = getDecorImage("Bush");
+      if (bush) ctx.drawImage(bush, screenX, screenY + TILE_SIZE * 0.1, TILE_SIZE * 0.8, TILE_SIZE * 0.8);
+    }
+  }
+
   private renderBuildings(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }): void {
     for (const town of this.world.towns.values()) {
-      this.renderBuildingMarker(ctx, topLeft, town.gymTile, "#c9a338", "G");
-      this.renderBuildingMarker(ctx, topLeft, town.shopTile, "#8a5a2b", "$");
-      this.renderBuildingMarker(ctx, topLeft, town.healingTile, "#d05a7a", "+");
+      this.renderBuildingMarker(ctx, topLeft, town.gymTile, "Gym", "#c9a338", "G");
+      this.renderBuildingMarker(ctx, topLeft, town.shopTile, "Shop", "#8a5a2b", "$");
+      this.renderBuildingMarker(ctx, topLeft, town.healingTile, "Healing", "#d05a7a", "+");
       this.renderLabel(ctx, topLeft, town);
     }
   }
@@ -208,18 +220,35 @@ export class OverworldScene implements Scene {
     ctx: CanvasRenderingContext2D,
     topLeft: { x: number; y: number },
     tile: { x: number; y: number },
-    color: string,
+    kind: DoorKind,
+    badgeColor: string,
     glyph: string,
   ): void {
     const screenX = Math.round(tile.x * TILE_SIZE - topLeft.x);
     const screenY = Math.round(tile.y * TILE_SIZE - topLeft.y);
-    ctx.fillStyle = color;
-    ctx.fillRect(screenX + 2, screenY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+    const door = getDoorImage(kind);
+    if (door) {
+      ctx.drawImage(door, screenX, screenY, TILE_SIZE, TILE_SIZE);
+    } else {
+      ctx.fillStyle = badgeColor;
+      ctx.fillRect(screenX + 2, screenY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+    }
+    // A small color-coded badge keeps the building type instantly readable even with a real door sprite.
+    const badgeR = 7;
+    const badgeX = screenX + TILE_SIZE - badgeR - 1;
+    const badgeY = screenY + badgeR + 1;
+    ctx.beginPath();
+    ctx.arc(badgeX, badgeY, badgeR, 0, Math.PI * 2);
+    ctx.fillStyle = badgeColor;
+    ctx.fill();
+    ctx.strokeStyle = "#1a1a1a";
+    ctx.lineWidth = 1;
+    ctx.stroke();
     ctx.fillStyle = "#1a1a1a";
-    ctx.font = "bold 16px sans-serif";
+    ctx.font = "bold 10px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(glyph, screenX + TILE_SIZE / 2, screenY + TILE_SIZE / 2 + 1);
+    ctx.fillText(glyph, badgeX, badgeY + 1);
   }
 
   private renderLabel(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }, town: TownInfo): void {
@@ -232,17 +261,7 @@ export class OverworldScene implements Scene {
   }
 
   private renderPlayer(ctx: CanvasRenderingContext2D, width: number, height: number): void {
-    const screenX = width / 2;
-    const screenY = height / 2;
-    ctx.fillStyle = "#e3463c";
-    ctx.beginPath();
-    ctx.arc(screenX, screenY, TILE_SIZE / 2 - 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#1a1a1a";
-    ctx.font = "bold 14px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(FACING_GLYPH[this.state.facing], screenX, screenY + 1);
+    drawTrainerSprite(ctx, width / 2, height / 2, TILE_SIZE, this.state.facing);
   }
 }
 

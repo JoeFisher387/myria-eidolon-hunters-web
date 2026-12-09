@@ -48,11 +48,14 @@ design it describes. See `src/data/*.ts` for exactly what carried over.
   satisfied, which already enforces story order on its own.
 - **Mid-battle item use** - Potions/Evolution Stones are Backpack-only,
   out of battle (matches the Roblox version's current state too).
-- **Real art** - no sprites/tilesets exist yet, so towns/routes/Eidolon are
-  simple flat-colored shapes (type-colored circles, a few terrain colors).
-  Swapping in real art only touches the rendering code in
-  `src/game/overworldScene.ts` and `src/game/battleScene.ts` - nothing
-  about the data or game logic needs to change.
+- **Hand-drawn Eidolon art** - the 174 species are original to this game and
+  can't be matched by any existing sprite, so each one is rendered by a
+  deterministic procedural generator (`src/engine/creatureSprite.ts`)
+  instead: a body shape, palette and type-flavored accent (a flame tuft, a
+  fin, wings, ...) picked from the species' own id, so the same species
+  always looks the same. Terrain, trees and building doors use real CC0
+  tile art (see Art credits below); the player and other humans are a
+  small procedural sprite (`src/engine/trainerSprite.ts`).
 
 ## Stack
 
@@ -79,6 +82,14 @@ GitHub Actions**. `vite.config.ts`'s `base` is set to `/myria-eidolon-hunters-we
 to match where GitHub Pages serves a project site - override it with the
 `BASE_PATH` env var for a different static host (Vercel/Netlify serve from
 the root, so `BASE_PATH=/`).
+
+## Art credits
+
+- Terrain, trees/bushes and building doors (`public/tiles/*.png`): the
+  "Roguelike/RPG pack" by [Kenney](https://kenney.nl/), CC0 1.0 Universal -
+  free for any use, credit appreciated but not required.
+- The player sprite and every Eidolon species are original, procedurally
+  drawn by this project's own code (see "What's implemented" above).
 
 ## Folder layout
 

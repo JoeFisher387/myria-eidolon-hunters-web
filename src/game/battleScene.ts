@@ -6,6 +6,7 @@ import { getSpecies } from "../data/speciesRegistry";
 import { getMove } from "../data/moveRegistry";
 import { getItem, tryGetItem } from "../data/itemRegistry";
 import { colorForTypes } from "../engine/typeColors";
+import { drawCreatureSprite } from "../engine/creatureSprite";
 import { computeCaptureChance } from "../battle/captureCalculator";
 import type { GameState } from "./gameState";
 import { consumeItem, addToParty, nextInstanceId } from "./gameState";
@@ -82,15 +83,7 @@ export class BattleScene implements Scene {
   private renderCombatant(ctx: CanvasRenderingContext2D, instance: EidolonInstance, cx: number, cy: number, isFoe: boolean): void {
     const species = getSpecies(instance.speciesId);
     const radius = isFoe ? 44 : 52;
-    ctx.fillStyle = colorForTypes(species.typeIds);
-    ctx.beginPath();
-    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#101010";
-    ctx.font = "bold 20px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(species.displayName.slice(0, 2).toUpperCase(), cx, cy + 1);
+    drawCreatureSprite(ctx, cx, cy, radius, species.id, species.typeIds);
 
     const barWidth = 150;
     const barX = cx - barWidth / 2;
