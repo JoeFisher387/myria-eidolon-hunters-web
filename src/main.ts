@@ -44,17 +44,6 @@ resizeCanvas();
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("orientationchange", resizeCanvas);
 
-const toast = document.createElement("div");
-toast.className = "toast";
-gameContainer.appendChild(toast);
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-function showToast(message: string): void {
-  toast.textContent = message;
-  toast.classList.add("visible");
-  if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
-}
-
 function startGame(state: GameState, isNewGame: boolean): void {
   if (isNewGame) {
     addToParty(state, createInstance("FLAME_EMBERCUB", 5)); // Starter grant, mirroring the Roblox onboarding Embercub.
@@ -62,15 +51,46 @@ function startGame(state: GameState, isNewGame: boolean): void {
 
   const game = new Game(canvas);
   let anyMenuOpen = false;
-  // Whichever of the overworld or a building interior is currently active - a DOM menu opening
-  // locks input on that one, since only it (not the other) is actually being updated/rendered.
+  // Whichever of the overworld or a building interior is currently active - a DOM menu (or the
+  // toast below) opening locks input on that one, since only it is actually being updated/rendered.
   let currentMovementScene: { setInputLocked(locked: boolean): void } = {
     setInputLocked: () => {}, // Replaced once `overworld` exists below; movement can't happen before then anyway.
   };
+  let toastVisible = false;
+  function updateInputLock(): void {
+    currentMovementScene.setInputLocked(anyMenuOpen || toastVisible);
+  }
   function onMenuVisibilityChange(visible: boolean): void {
     anyMenuOpen = visible;
-    currentMovementScene.setInputLocked(visible);
+    updateInputLock();
   }
+
+  // A blocking message bar, not a passing notification: it covers the D-pad/action button and
+  // locks movement, so the player reads it and taps it away (the same tap that would otherwise
+  // have hit the D-pad underneath) before they get control back.
+  const toast = document.createElement("div");
+  toast.className = "toast";
+  const toastMessage = document.createElement("div");
+  toast.appendChild(toastMessage);
+  const toastHint = document.createElement("div");
+  toastHint.className = "toast-hint";
+  toastHint.textContent = "Tap to continue";
+  toast.appendChild(toastHint);
+  gameContainer.appendChild(toast);
+  function dismissToast(): void {
+    if (!toastVisible) return;
+    toastVisible = false;
+    toast.classList.remove("visible");
+    updateInputLock();
+  }
+  function showToast(message: string): void {
+    toastMessage.textContent = message;
+    toast.classList.add("visible");
+    toastVisible = true;
+    updateInputLock();
+  }
+  toast.addEventListener("click", dismissToast);
+
   const inventoryMenu = new InventoryMenu(state, gameContainer, onMenuVisibilityChange);
   const shopMenu = new ShopMenu(state, gameContainer, onMenuVisibilityChange);
   const healingMenu = new HealingMenu(state, gameContainer, onMenuVisibilityChange);
@@ -79,6 +99,7 @@ function startGame(state: GameState, isNewGame: boolean): void {
   function returnToOverworld(): void {
     inBattle = false;
     currentMovementScene = overworld;
+    updateInputLock(); // re-applies the lock to `overworld` if a post-battle toast is still showing
     setMobileControlsHidden(false);
     game.setScene(overworld);
     saveGame(state);
@@ -177,6 +198,7 @@ function startGame(state: GameState, isNewGame: boolean): void {
 
   const overworld = new OverworldScene(state, callbacks);
   currentMovementScene = overworld;
+  updateInputLock();
   const world = overworld.getWorld();
 
   const BUILDING_TITLES: Record<BuildingKind, string> = { Shop: "Shop", Healing: "Revival Center", Gym: "Gym" };
@@ -189,10 +211,12 @@ function startGame(state: GameState, isNewGame: boolean): void {
         state.playerTileX = doorTile.x;
         state.playerTileY = doorTile.y + 1;
         currentMovementScene = overworld;
+        updateInputLock();
         game.setScene(overworld);
       },
     });
     currentMovementScene = interior;
+    updateInputLock();
     game.setScene(interior);
   }
 
