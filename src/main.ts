@@ -2,7 +2,9 @@ import "./style.css";
 import { Game } from "./engine/game";
 import { OverworldScene, type OverworldCallbacks, cityDisplayName } from "./game/overworldScene";
 import { BattleScene, type BattleResult } from "./game/battleScene";
+import { InventoryMenu } from "./game/inventoryMenu";
 import { createNewGameState, addToParty, firstLivingPartyIndex } from "./game/gameState";
+import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
 import { createInstance } from "./battle/progression";
 import { BattleSession } from "./battle/battleSession";
 import { rollWildEncounter } from "./battle/wildEncounter";
@@ -31,13 +33,32 @@ function showToast(message: string): void {
   toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
 }
 
-const state = createNewGameState();
-addToParty(state, createInstance("FLAME_EMBERCUB", 5)); // Starter grant, mirroring the Roblox onboarding Embercub.
+const resetButton = document.createElement("button");
+resetButton.className = "reset-save-button";
+resetButton.textContent = "New Game";
+resetButton.title = "Erase your save and start over";
+resetButton.onclick = () => {
+  if (confirm("Erase your save and start a brand new game?")) {
+    clearSave();
+    location.reload();
+  }
+};
+gameContainer.appendChild(resetButton);
+
+const hadSave = hasSave();
+const state = loadGame() ?? createNewGameState();
+if (!hadSave) {
+  addToParty(state, createInstance("FLAME_EMBERCUB", 5)); // Starter grant, mirroring the Roblox onboarding Embercub.
+}
 
 const game = new Game(canvas);
+const inventoryMenu = new InventoryMenu(state, gameContainer);
+let inBattle = false;
 
 function returnToOverworld(): void {
+  inBattle = false;
   game.setScene(overworld);
+  saveGame(state);
 }
 
 function finishBattle(result: BattleResult, badgeId?: string): void {
@@ -45,7 +66,7 @@ function finishBattle(result: BattleResult, badgeId?: string): void {
     state.badges.add(badgeId);
     showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
   } else if (result.outcome === "Captured") {
-    showToast("Added to your party/storage!");
+    showToast(result.destination === "Storage" ? "Added to your storage (party is full)!" : "Added to your party!");
   } else if (result.outcome === "Lost") {
     showToast("You blacked out... your party needs healing.");
     for (const p of state.party) {
@@ -68,6 +89,8 @@ const callbacks: OverworldCallbacks = {
       showToast("Your party has no usable Eidolon! Visit a Revival Center.");
       return;
     }
+    state.seenSpecies.add(wild.speciesId);
+    inBattle = true;
     const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
     const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
     game.setScene(battle);
@@ -80,6 +103,7 @@ const callbacks: OverworldCallbacks = {
       else showToast(`This Gym isn't ready yet.`);
       return;
     }
+    inBattle = true;
     const badgeId = session.rewards?.badgeId;
     const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, badgeId));
     game.setScene(battle);
@@ -95,12 +119,22 @@ const callbacks: OverworldCallbacks = {
 
 const overworld = new OverworldScene(state, callbacks);
 
-// Start the player at Myria's town center.
-const myriaTown = overworld.getWorld().towns.get("CITY_MYRIA")!;
-state.playerTileX = myriaTown.tileX;
-state.playerTileY = myriaTown.tileY;
+if (!hadSave) {
+  // Fresh save: start the player at Myria's town center.
+  const myriaTown = overworld.getWorld().towns.get("CITY_MYRIA")!;
+  state.playerTileX = myriaTown.tileX;
+  state.playerTileY = myriaTown.tileY;
+}
 
 game.setScene(overworld);
 game.start();
+game.input.onPress((key) => {
+  if ((key === "i" || key === "I") && !inBattle) {
+    inventoryMenu.toggle();
+  }
+});
 
-showToast("Welcome to Myria! Arrow keys/WASD to move, Space to interact.");
+setInterval(() => saveGame(state), 15000);
+window.addEventListener("beforeunload", () => saveGame(state));
+
+showToast(hadSave ? "Welcome back!" : "Welcome to Myria! Arrow keys/WASD to move, Space to interact, I for Bag.");

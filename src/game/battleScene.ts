@@ -8,10 +8,11 @@ import { getItem, tryGetItem } from "../data/itemRegistry";
 import { colorForTypes } from "../engine/typeColors";
 import { computeCaptureChance } from "../battle/captureCalculator";
 import type { GameState } from "./gameState";
-import { consumeItem } from "./gameState";
+import { consumeItem, addToParty, nextInstanceId } from "./gameState";
 
 export interface BattleResult {
   outcome: BattleOutcome;
+  destination?: "Party" | "Storage";
   evolved?: { from: string; to: string };
 }
 
@@ -198,10 +199,24 @@ export class BattleScene implements Scene {
 
   private handleCapture(itemId: string): void {
     consumeItem(this.state, itemId, 1);
+    const wild = this.session.opponent;
     const result = this.session.attemptCapture(itemId, computeCaptureChance);
     this.renderLog(result.log);
     if (result.success) {
-      this.finish({ outcome: "Captured" });
+      const owned: EidolonInstance = {
+        instanceId: nextInstanceId(),
+        speciesId: wild.speciesId,
+        level: wild.level,
+        experience: wild.experience,
+        stats: wild.stats,
+        currentHP: wild.currentHP,
+        moves: wild.moves,
+        statusEffect: wild.statusEffect,
+        captureTimestamp: Date.now(),
+      };
+      const destination = addToParty(this.state, owned);
+      this.state.caughtSpecies.add(wild.speciesId);
+      this.finish({ outcome: "Captured", destination });
     } else {
       this.renderActions();
       this.renderMoveGrid();

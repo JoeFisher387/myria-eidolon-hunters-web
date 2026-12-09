@@ -29,10 +29,13 @@ body {
 
 .game-container {
   position: relative;
-  line-height: 0;
 }
 
 canvas {
+  /* block, not the default inline, so it has no baseline-gap underneath it -
+     line-height:0 on the container would "fix" the same gap but inherits
+     into every DOM overlay nested alongside it, collapsing their text. */
+  display: block;
   image-rendering: pixelated;
   background: #1a1f2b;
   box-shadow: 0 0 0 4px #000, 0 0 24px rgba(0, 0, 0, 0.6);
@@ -173,5 +176,101 @@ canvas {
 
 .picker-row.cancel {
   background: #4a2b2b;
+}
+
+.reset-save-button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(40, 20, 20, 0.85);
+  border: 1px solid #a23b3b;
+  color: #f2d6d6;
+  border-radius: 6px;
+  padding: 4px 8px;
+  font-size: 11px;
+  cursor: pointer;
+  z-index: 30;
+}
+
+.inventory-menu {
+  position: absolute;
+  inset: 0;
+  background: rgba(10, 8, 14, 0.96);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  padding: 14px;
+}
+
+.inventory-menu.hidden {
+  display: none;
+}
+
+.menu-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-weight: bold;
+  font-size: 16px;
+  border-bottom: 2px solid #f2d675;
+  padding-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.menu-close {
+  background: #a23b3b;
+  border: none;
+  color: #fff;
+  border-radius: 6px;
+  width: 26px;
+  height: 26px;
+  cursor: pointer;
+}
+
+.menu-body {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.menu-section-title {
+  font-weight: bold;
+  margin-bottom: 6px;
+  color: #f2d675;
+}
+
+.party-row,
+.item-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  background: #22263a;
+  border-radius: 6px;
+  padding: 6px 10px;
+  margin-bottom: 6px;
+  font-size: 13px;
+}
+
+.item-use-button {
+  background: #4a8f52;
+  border: none;
+  color: #fff;
+  border-radius: 6px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.menu-picker {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 15%;
+  background: rgba(15, 12, 18, 0.98);
+  border: 2px solid #f2d675;
+  border-radius: 8px;
+  padding: 12px;
+  z-index: 30;
 }
 
