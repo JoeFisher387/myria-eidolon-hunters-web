@@ -20,12 +20,14 @@ const TRAINER_PALETTE: TrainerPalette = { shirt: "#a23b3b", shirtShade: "#7a2b2b
 /** Terrain a wild Eidolon can actually be hiding in - the dirt path/town floor/cobble never rolls an encounter. */
 const ENCOUNTER_TERRAIN = new Set<TerrainTile>(["Grass", "Cave", "Water"]);
 /** A ground item that, once picked up, also unlocks the matching branch-route gate (see worldGraph.ts's requiredFlags). */
-const ITEM_FLAG_GRANTS: Record<string, string> = { ITEM_LANTERN: "Item_Lantern_Acquired" };
+const ITEM_FLAG_GRANTS: Record<string, string> = { ITEM_LANTERN: "Item_Lantern_Acquired", ITEM_STORM_SUPPLIES: "Quest_StormSuppliesDelivered" };
 const FLAG_SEAL_MESSAGES: Record<string, string> = {
   Item_Lantern_Acquired: "It's pitch black in there - you'll need a Lantern to find your way.",
   Ability_Surf_Unlocked: "The water's too deep to wade - you'll need to learn to Surf first.",
   OlympionPass_Acquired: "The arena is sealed without the Olympion Pass.",
+  Quest_StormSuppliesDelivered: "A guard blocks the way. \"Orion needs those Storm Supplies from Windswept Pass before I can let anyone through.\"",
 };
+const GUARD_PALETTE: TrainerPalette = { shirt: "#4a4a6b", shirtShade: "#34344d" };
 
 interface RuntimeTrainer extends TrainerSpawn {
   tileX: number;
@@ -52,6 +54,8 @@ export interface OverworldCallbacks {
   onToast: (message: string) => void;
   /** A short, non-blocking "you've arrived somewhere new" card - fired whenever the player's current town/route/POI changes. */
   onLocationBanner: (label: string) => void;
+  /** Stepping onto a "Dungeon"-type POI's tile (a multi-floor sub-map chokepoint) - swap to its own Scene. */
+  onEnterDungeon: (dungeonId: string) => void;
 }
 
 export class OverworldScene implements Scene {
@@ -234,6 +238,13 @@ export class OverworldScene implements Scene {
     // Walking straight onto a building's door auto-enters it - no interact press needed (handy on mobile).
     if (this.triggerBuildingAt(this.state.playerTileX, this.state.playerTileY)) return;
 
+    for (const [dungeonId, tile] of this.world.dungeonEntrances) {
+      if (isAt(tile, this.state.playerTileX, this.state.playerTileY)) {
+        this.callbacks.onEnterDungeon(dungeonId);
+        return;
+      }
+    }
+
     const pickupIndex = this.pickups.findIndex((p) => isAt(p.tile, this.state.playerTileX, this.state.playerTileY));
     if (pickupIndex !== -1) {
       const pickup = this.pickups[pickupIndex];
@@ -404,8 +415,19 @@ export class OverworldScene implements Scene {
 
     this.renderBuildings(ctx, topLeft);
     this.renderPickups(ctx, topLeft);
+    this.renderGateNpcs(ctx, topLeft);
     this.renderTrainers(ctx, topLeft);
     this.renderPlayer(ctx, width, height);
+  }
+
+  /** A stationary guard standing on a route whose requiredFlags (a quest flag, not badge/item/ability) aren't satisfied yet - purely visual reinforcement of the gate already enforced in canEnterTile. */
+  private renderGateNpcs(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }): void {
+    for (const npc of this.world.gateNpcs) {
+      if (npc.requiredFlags.every((f) => this.state.unlockedFlags.has(f))) continue;
+      const screenX = Math.round(npc.tile.x * TILE_SIZE - topLeft.x) + TILE_SIZE / 2;
+      const screenY = Math.round(npc.tile.y * TILE_SIZE - topLeft.y) + TILE_SIZE / 2;
+      drawTrainerSprite(ctx, screenX, screenY, TILE_SIZE, "Down", GUARD_PALETTE);
+    }
   }
 
   private renderPickups(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }): void {

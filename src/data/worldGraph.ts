@@ -70,6 +70,12 @@ export const POINTS_OF_INTEREST: WorldNode[] = [
   { id: "NODE_OASIS_POOL", displayName: "Oasis Pool", nodeType: "Landmark", x: 200, z: -130, biomeId: "DesertOasis", regionId: "CITY_AETHERA" },
   { id: "NODE_LIGHTHOUSE_NAXIA", displayName: "Lighthouse", nodeType: "Landmark", x: 240, z: 380, biomeId: "IslandVillage", regionId: "CITY_NAXIA", encounterProfileId: "ENCOUNTER_LIGHTHOUSE_NAXIA" },
   { id: "NODE_BLACKSMITH_PYRGOS", displayName: "Blacksmith", nodeType: "Landmark", x: 310, z: -90, biomeId: "FireMountain", regionId: "CITY_PYRGOS" },
+  // Thessa's Crossroads spokes (GDD "Hub-and-Spoke" pass): an open side-route
+  // carrying the quest item that lifts the NPC roadblock on the Nemea spine
+  // route, plus a terrain-gated cave shortcut that only pays off once Surf's
+  // sibling ability (Push Boulders, granted at Aethera) is unlocked.
+  { id: "NODE_THESSA_WINDSWEPT_PASS", displayName: "Windswept Pass", nodeType: "RouteHub", x: 130, z: 80, biomeId: "Plains", regionId: "CITY_THESSA", encounterProfileId: "ENCOUNTER_THESSA_WINDSWEPT_PASS" },
+  { id: "NODE_THESSA_CAVE", displayName: "Thessa Cave", nodeType: "Dungeon", x: -120, z: 260, biomeId: "CaveRegion", regionId: "CITY_THESSA", encounterProfileId: "ENCOUNTER_THESSA_CAVE", requiredFlags: ["Item_Lantern_Acquired"] },
 ];
 
 export const WORLD_NODES: WorldNode[] = [...cityNodes(), ...gymNodes(), ...POINTS_OF_INTEREST];
@@ -89,6 +95,13 @@ export function getNode(nodeId: string): WorldNode | undefined {
  * covered by EDGE_FINAL_APPROACH below instead, at the GDD's 8-of-10 badge
  * threshold rather than "all 10."
  */
+// Thessa is the Crossroads City (GDD "Hub-and-Spoke" pass): the spine route
+// onward to Nemea doubles as its "main route," so beyond the usual badge gate
+// it's blocked by an NPC roadblock until the Windswept Pass quest is turned in.
+const SPINE_EDGE_FLAG_OVERRIDES: Record<number, string[]> = {
+  2: ["Quest_StormSuppliesDelivered"],
+};
+
 function spineEdges(): WorldEdge[] {
   const edges: WorldEdge[] = [];
   for (let i = 0; i < STORY_SPINE_ORDER.length - 1; i++) {
@@ -102,6 +115,7 @@ function spineEdges(): WorldEdge[] {
       width: 12,
       encounterProfileId: `ENCOUNTER_ROUTE_${fromId}_${toId}`,
       requiredBadgeCount: i + 1,
+      requiredFlags: SPINE_EDGE_FLAG_OVERRIDES[i],
       failureMessageKey: `Gate_Spine_NeedBadge_${fromId}`,
     });
   }
@@ -128,6 +142,8 @@ function branchEdges(): WorldEdge[] {
     ["NODE_LIGHTHOUSE_NAXIA", "CITY_NAXIA", "LandRoute"],
     ["NODE_BLACKSMITH_PYRGOS", "CITY_PYRGOS", "LandRoute"],
     ["NODE_MYRIA_SOUTH_TRAIL", "CITY_MYRIA", "LandRoute"],
+    ["NODE_THESSA_WINDSWEPT_PASS", "CITY_THESSA", "LandRoute"],
+    ["NODE_THESSA_CAVE", "CITY_THESSA", "CaveRoute"],
   ];
 
   for (const [poiId, cityId, edgeType] of poiToCity) {

@@ -11,6 +11,7 @@ import { PauseMenu } from "./game/pauseMenu";
 import { MapScreen } from "./game/mapScreen";
 import { SettingsMenu } from "./game/settingsMenu";
 import { BuildingInteriorScene, type BuildingKind } from "./game/buildingInteriorScene";
+import { CaveDungeonScene } from "./game/caveDungeonScene";
 import { TouchControls } from "./game/touchControls";
 import { createNewGameState, addToParty, addItem, firstLivingPartyIndex, grantFlag, type GameState } from "./game/gameState";
 import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
@@ -122,14 +123,35 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
   const shopMenu = new ShopMenu(state, gameContainer, onMenuVisibilityChange);
   const healingMenu = new HealingMenu(state, gameContainer, onMenuVisibilityChange);
   let inBattle = false;
+  // Set while the player is inside a dungeon sub-map (see enterDungeon) - a wild battle triggered
+  // from in there resumes back into the dungeon instead of the overworld.
+  let activeDungeon: CaveDungeonScene | null = null;
 
   function returnToOverworld(): void {
     inBattle = false;
-    currentMovementScene = overworld;
-    updateInputLock(); // re-applies the lock to `overworld` if a post-battle toast is still showing
+    const target = activeDungeon ?? overworld;
+    currentMovementScene = target;
+    updateInputLock(); // re-applies the lock to the target scene if a post-battle toast is still showing
     setMobileControlsHidden(false);
-    game.setScene(overworld);
+    game.setScene(target);
     saveGame(state);
+  }
+
+  /** Shared by the overworld's and the cave dungeon's wild-encounter callbacks - same battle setup either way, just entered from a different Scene. */
+  function triggerWildBattle(encounterProfileId: string): void {
+    const wild = rollWildEncounter(encounterProfileId);
+    if (!wild) return;
+    const playerIndex = firstLivingPartyIndex(state);
+    if (playerIndex === -1) {
+      showToast("Your party has no usable Eidolon! Visit a Revival Center.");
+      return;
+    }
+    state.seenSpecies.add(wild.speciesId);
+    inBattle = true;
+    setMobileControlsHidden(true);
+    const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
+    const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
+    game.setScene(battle);
   }
 
   function finishBattle(result: BattleResult, badgeId?: string, trainerEdgeId?: string): void {
@@ -142,6 +164,9 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
         showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
         if (badgeId === "BADGE_BEACON" && grantFlag(state, "Ability_Surf_Unlocked")) {
           showToast("Lyra teaches you to Surf! You can now cross open water - including routes you couldn't before.");
+        }
+        if (badgeId === "BADGE_MIRAGE" && grantFlag(state, "Ability_PushBoulders_Unlocked")) {
+          showToast("Dorian shows you how to push boulders aside! Some old cave blockages aren't a problem anymore.");
         }
       } else if (result.crownsWon) {
         showToast(`You won the battle and earned ${result.crownsWon} Crowns!`);
@@ -166,21 +191,7 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
   }
 
   const callbacks: OverworldCallbacks = {
-    onWildEncounter: (encounterProfileId) => {
-      const wild = rollWildEncounter(encounterProfileId);
-      if (!wild) return;
-      const playerIndex = firstLivingPartyIndex(state);
-      if (playerIndex === -1) {
-        showToast("Your party has no usable Eidolon! Visit a Revival Center.");
-        return;
-      }
-      state.seenSpecies.add(wild.speciesId);
-      inBattle = true;
-      setMobileControlsHidden(true);
-      const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
-      const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
-      game.setScene(battle);
-    },
+    onWildEncounter: (encounterProfileId) => triggerWildBattle(encounterProfileId),
     onGymChallenge: (cityId) => {
       const town = world.towns.get(cityId);
       if (!town) return;
@@ -225,6 +236,7 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
     onPickupItem: (itemId, quantity) => addItem(state, itemId, quantity),
     onToast: showToast,
     onLocationBanner: showLocationBanner,
+    onEnterDungeon: (_dungeonId) => enterDungeon(),
   };
 
   const overworld = new OverworldScene(state, callbacks);
@@ -249,6 +261,29 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
     currentMovementScene = interior;
     updateInputLock();
     game.setScene(interior);
+  }
+
+  /** Swaps to the Thessa Cave dungeon sub-map; exiting it (once the boulder puzzle is solved) places the player at Nemea - the terrain-gated shortcut/backtrack payoff. */
+  function enterDungeon(): void {
+    const dungeon = new CaveDungeonScene(state, {
+      onToast: showToast,
+      onWildEncounter: triggerWildBattle,
+      onExit: () => {
+        activeDungeon = null;
+        const nemea = world.towns.get("CITY_NEMEA")!;
+        state.playerTileX = nemea.tileX;
+        state.playerTileY = nemea.tileY;
+        state.currentCityId = "CITY_NEMEA";
+        currentMovementScene = overworld;
+        updateInputLock();
+        game.setScene(overworld);
+        overworld.announceStartingLocation();
+      },
+    });
+    activeDungeon = dungeon;
+    currentMovementScene = dungeon;
+    updateInputLock();
+    game.setScene(dungeon);
   }
 
   if (isNewGame) {

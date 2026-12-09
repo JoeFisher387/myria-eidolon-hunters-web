@@ -161,6 +161,8 @@ export interface WorldEdge {
   requiredItems?: string[];
   requiredAbilities?: string[];
   requiredBadgeCount?: number;
+  /** A story-progress flag required to pass, beyond any badge/item/ability gate - an NPC roadblock that only steps aside once some quest is done. */
+  requiredFlags?: string[];
   failureMessageKey?: string;
 }
 

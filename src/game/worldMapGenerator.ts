@@ -69,19 +69,29 @@ export interface PickupSpawn {
   tile: { x: number; y: number };
 }
 
+/** A stationary NPC blocking a route (visually) until an edge's own requiredFlags - the quest-flag NPC roadblock, not a badge/item/ability gate - are satisfied. */
+export interface GateNpc {
+  tile: { x: number; y: number };
+  requiredFlags: string[];
+}
+
 export interface GeneratedWorld {
   tilemap: Tilemap;
   towns: Map<string, TownInfo>;
   routesByEdgeId: Map<string, RouteInfo>;
   trainers: TrainerSpawn[];
   pickups: PickupSpawn[];
+  /** Overworld tile of each "Dungeon"-type POI (a multi-floor sub-map chokepoint) - stepping onto it swaps to that dungeon's own Scene. Keyed by the POI's node id. */
+  dungeonEntrances: Map<string, { x: number; y: number }>;
+  gateNpcs: GateNpc[];
 }
 
 const TRAINER_NAMES = ["Scout Mira", "Ranger Odo", "Camper Lio", "Hiker Bram", "Trekker Yuna", "Forager Kai", "Wanderer Sol", "Pathfinder Ren", "Drifter Nix"];
 const PICKUP_ITEM_POOL = ["ITEM_POTION", "ITEM_STANDARD_CAPSULE"];
-/** The one branch route that hands out a key item instead of a random pickup - see worldGraph.ts's NODE_MYRIA_SOUTH_TRAIL. */
+/** Branch routes that hand out a key/quest item instead of a random pickup. */
 const KEY_ITEM_ROUTES: Record<string, string> = {
   NODE_MYRIA_SOUTH_TRAIL: "ITEM_LANTERN",
+  NODE_THESSA_WINDSWEPT_PASS: "ITEM_STORM_SUPPLIES",
 };
 
 function worldToTile(x: number, z: number, originX: number, originZ: number): { x: number; y: number } {
@@ -272,6 +282,8 @@ export function generateWorld(): GeneratedWorld {
   const routesByEdgeId = new Map<string, RouteInfo>();
   const trainers: TrainerSpawn[] = [];
   const pickups: PickupSpawn[] = [];
+  const dungeonEntrances = new Map<string, { x: number; y: number }>();
+  const gateNpcs: GateNpc[] = [];
 
   for (const edge of WORLD_EDGES) {
     if (edge.id.startsWith("EDGE_GYM_")) continue; // in-town door, not an overworld route
@@ -289,7 +301,12 @@ export function generateWorld(): GeneratedWorld {
     const fromNode = getNode(edge.fromNodeId);
     const toNode = getNode(edge.toNodeId);
     const requiredFlags = Array.from(
-      new Set([...(edge.requiredAbilities?.map((a) => `Ability_${a}_Unlocked`) ?? []), ...(toNode?.requiredFlags ?? []), ...(fromNode?.requiredFlags ?? [])]),
+      new Set([
+        ...(edge.requiredAbilities?.map((a) => `Ability_${a}_Unlocked`) ?? []),
+        ...(edge.requiredFlags ?? []),
+        ...(toNode?.requiredFlags ?? []),
+        ...(fromNode?.requiredFlags ?? []),
+      ]),
     );
 
     routesByEdgeId.set(edge.id, {
@@ -302,6 +319,14 @@ export function generateWorld(): GeneratedWorld {
       requiredItems: edge.requiredItems,
       encounterProfileId: edge.encounterProfileId ?? toNode?.encounterProfileId ?? fromNode?.encounterProfileId,
     });
+
+    if (toNode?.nodeType === "Dungeon") dungeonEntrances.set(toNode.id, to);
+    // The NPC roadblock itself - an edge's own requiredFlags (a quest flag, not a badge/item/ability
+    // gate) also gets a visible guard standing a few tiles into the route from the city side.
+    if (edge.requiredFlags?.length) {
+      const npcIdx = Math.min(3, centers.length - 1);
+      gateNpcs.push({ tile: { x: centers[npcIdx].cx, y: centers[npcIdx].cy }, requiredFlags: edge.requiredFlags });
+    }
 
     if (edge.edgeType === "WaterRoute") continue; // no patrolling trainers or dry-land pickups on a water crossing
 
@@ -358,6 +383,17 @@ export function generateWorld(): GeneratedWorld {
 
   scatterObstacles(tilemap);
 
+  // A scattered obstacle can't be allowed to land on a tile the player actually needs to reach -
+  // a dungeon's own entrance tile, or a ground pickup - so clear any that did.
+  for (const tile of dungeonEntrances.values()) {
+    const existing = tilemap.get(tile.x, tile.y);
+    if (existing?.blocked) tilemap.set(tile.x, tile.y, { ...existing, blocked: false, decor: undefined });
+  }
+  for (const pickup of pickups) {
+    const existing = tilemap.get(pickup.tile.x, pickup.tile.y);
+    if (existing?.blocked) tilemap.set(pickup.tile.x, pickup.tile.y, { ...existing, blocked: false, decor: undefined });
+  }
+
   // Towns stamp last, so they always draw cleanly (and clear any stray obstacle) at every junction.
   const towns = new Map<string, TownInfo>();
   for (const city of CITIES) {
@@ -376,7 +412,7 @@ export function generateWorld(): GeneratedWorld {
 
   addMountainBorder(tilemap, MOUNTAIN_BORDER_THICKNESS);
 
-  return { tilemap, towns, routesByEdgeId, trainers, pickups };
+  return { tilemap, towns, routesByEdgeId, trainers, pickups, dungeonEntrances, gateNpcs };
 }
 
 /** Index of story-spine position (1-based) for a city, or undefined if not on the spine. */

@@ -96,6 +96,19 @@ const EXTRA_TABLES: Record<string, EncounterTable> = Object.fromEntries([
     ["TIDE_AQUIBBLE", 35],
     ["TIDE_TORRENTO", 20],
   ]),
+  // Thessa's Crossroads spokes (see worldGraph.ts): the open Windswept Pass side-route
+  // carries the quest item, the Thessa Cave shortcut needs the Lantern (and, on its
+  // lower floor, Push Boulders) - levels sit just past Thessa's own spine range.
+  buildExtraTable("ENCOUNTER_THESSA_WINDSWEPT_PASS", [11, 16], [
+    ["STORM_VOLTINE", 45],
+    ["STORM_THUNDRAKE", 30],
+    ["STORM_ZAPLET", 25],
+  ]),
+  buildExtraTable("ENCOUNTER_THESSA_CAVE", [12, 18], [
+    ["STONE_PEBBLIN", 45],
+    ["STONE_GRAVLUMP", 35],
+    ["STONE_TERRADON", 20],
+  ]),
   // Postgame-only (see EDGE_SOUTH_REACH's requiredBadgeCount: 10) - a small payoff for coming all
   // the way back to the first town after beating the whole story.
   buildExtraTable("ENCOUNTER_SOUTH_REACH", [48, 55], [
