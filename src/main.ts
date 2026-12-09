@@ -29,9 +29,20 @@ gameContainer.className = "game-container";
 app.appendChild(gameContainer);
 
 const canvas = document.createElement("canvas");
-canvas.width = 640;
-canvas.height = 480;
 gameContainer.appendChild(canvas);
+
+// Desktop keeps the original fixed 640x480 view (centered with letterboxing). Below that width
+// we're on a phone/narrow viewport, so size the canvas to the actual window instead - the camera,
+// tilemap renderer, and every DOM overlay already take their width/height from the canvas itself
+// (see Game.tick/Camera.topLeft), so this is a pure resize with no further plumbing needed.
+function resizeCanvas(): void {
+  const isNarrow = window.innerWidth < 640;
+  canvas.width = isNarrow ? Math.max(320, Math.min(640, window.innerWidth)) : 640;
+  canvas.height = isNarrow ? Math.max(400, Math.min(900, window.innerHeight)) : 480;
+}
+resizeCanvas();
+window.addEventListener("resize", resizeCanvas);
+window.addEventListener("orientationchange", resizeCanvas);
 
 const toast = document.createElement("div");
 toast.className = "toast";

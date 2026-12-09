@@ -59,6 +59,14 @@ canvas {
   z-index: 20;
 }
 
+/* On phones the canvas now fills the real viewport (see main.ts's resizeCanvas), so the bottom 8%
+   lands right on top of the D-pad/action button - lift the toast clear of that touch-controls band. */
+@media (max-width: 639px) {
+  .toast {
+    bottom: 162px;
+  }
+}
+
 .toast.visible {
   opacity: 1;
   transform: translate(-50%, 0);
