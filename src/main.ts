@@ -12,7 +12,7 @@ import { MapScreen } from "./game/mapScreen";
 import { SettingsMenu } from "./game/settingsMenu";
 import { BuildingInteriorScene, type BuildingKind } from "./game/buildingInteriorScene";
 import { TouchControls } from "./game/touchControls";
-import { createNewGameState, addToParty, addItem, firstLivingPartyIndex, type GameState } from "./game/gameState";
+import { createNewGameState, addToParty, addItem, firstLivingPartyIndex, grantFlag, type GameState } from "./game/gameState";
 import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
 import { createInstance } from "./battle/progression";
 import { BattleSession } from "./battle/battleSession";
@@ -91,6 +91,20 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
     updateInputLock();
   }
   toast.addEventListener("click", dismissToast);
+
+  // A small, non-blocking card at the top of the screen that names wherever the player just
+  // walked into (a town, a route, a cave, a shrine...) and fades itself out a couple seconds
+  // later - unlike the toast above, it never takes input focus or locks movement.
+  const locationBanner = document.createElement("div");
+  locationBanner.className = "location-banner";
+  gameContainer.appendChild(locationBanner);
+  let locationBannerTimer: ReturnType<typeof setTimeout> | undefined;
+  function showLocationBanner(label: string): void {
+    locationBanner.textContent = label;
+    locationBanner.classList.add("visible");
+    if (locationBannerTimer) clearTimeout(locationBannerTimer);
+    locationBannerTimer = setTimeout(() => locationBanner.classList.remove("visible"), 2600);
+  }
   // Keyboard-only play has no D-pad to tap through, so any key also dismisses it - captured ahead
   // of InputManager's own (bubble-phase) listener so the dismiss key isn't also read as a move/interact.
   window.addEventListener(
@@ -126,6 +140,9 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
       if (badgeId) {
         state.badges.add(badgeId);
         showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
+        if (badgeId === "BADGE_BEACON" && grantFlag(state, "Ability_Surf_Unlocked")) {
+          showToast("Lyra teaches you to Surf! You can now cross open water - including routes you couldn't before.");
+        }
       } else if (result.crownsWon) {
         showToast(`You won the battle and earned ${result.crownsWon} Crowns!`);
       } else {
@@ -207,6 +224,7 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
     },
     onPickupItem: (itemId, quantity) => addItem(state, itemId, quantity),
     onToast: showToast,
+    onLocationBanner: showLocationBanner,
   };
 
   const overworld = new OverworldScene(state, callbacks);
@@ -245,6 +263,7 @@ function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: stri
     state.playerTileX = home.tileX;
     state.playerTileY = home.tileY;
   }
+  overworld.announceStartingLocation();
 
   const mapScreen = new MapScreen(world, state, gameContainer, onMenuVisibilityChange);
   const settingsMenu = new SettingsMenu(gameContainer, onMenuVisibilityChange, {

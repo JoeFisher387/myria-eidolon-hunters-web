@@ -59,7 +59,8 @@ function gymNodes(): WorldNode[] {
 
 export const POINTS_OF_INTEREST: WorldNode[] = [
   { id: "NODE_NEMEAN_CAVE_ENTRANCE", displayName: "Nemean Cave Entrance", nodeType: "DungeonEntrance", x: -60, z: -70, biomeId: "CaveRegion", regionId: "CITY_NEMEA", encounterProfileId: "ENCOUNTER_NEMEAN_CAVE", requiredFlags: ["Item_Lantern_Acquired"] },
-  { id: "NODE_HERONS_CROSSING", displayName: "Heron's Crossing", nodeType: "RouteHub", x: -80, z: 220, biomeId: "CoastalPort", regionId: "CITY_DELPHOS", requiredFlags: ["Ability_Surf_Unlocked"] },
+  { id: "NODE_HERONS_CROSSING", displayName: "Heron's Crossing", nodeType: "RouteHub", x: -80, z: 220, biomeId: "CoastalPort", regionId: "CITY_DELPHOS", encounterProfileId: "ENCOUNTER_HERONS_CROSSING", requiredFlags: ["Ability_Surf_Unlocked"] },
+  { id: "NODE_MYRIA_SOUTH_TRAIL", displayName: "South Trail", nodeType: "Landmark", x: -420, z: 500, biomeId: "Grassland", regionId: "CITY_MYRIA", encounterProfileId: "ENCOUNTER_MYRIA_SOUTH_TRAIL" },
   { id: "NODE_MT_PYRGOS_CALDERA", displayName: "Mt. Pyrgos Caldera", nodeType: "LegendaryLair", x: 320, z: -160, biomeId: "FireMountain", regionId: "CITY_PYRGOS", encounterProfileId: "ENCOUNTER_PYRGOS_CALDERA" },
   { id: "NODE_OLYMPION_FINAL_ARENA", displayName: "Olympion Final Arena", nodeType: "FinalArena", x: 500, z: 480, biomeId: "FrozenIsland", regionId: "NODE_OLYMPION_FINAL_ARENA", requiredBadgeCount: 8, requiredFlags: ["OlympionPass_Acquired"] },
   { id: "NODE_FOREST_SHRINE", displayName: "Forest Shrine", nodeType: "Shrine", x: -390, z: 180, biomeId: "ForestEdge", regionId: "CITY_AEGOS", encounterProfileId: "ENCOUNTER_FOREST_SHRINE" },
@@ -125,6 +126,7 @@ function branchEdges(): WorldEdge[] {
     ["NODE_OASIS_POOL", "CITY_AETHERA", "LandRoute"],
     ["NODE_LIGHTHOUSE_NAXIA", "CITY_NAXIA", "LandRoute"],
     ["NODE_BLACKSMITH_PYRGOS", "CITY_PYRGOS", "LandRoute"],
+    ["NODE_MYRIA_SOUTH_TRAIL", "CITY_MYRIA", "LandRoute"],
   ];
 
   for (const [poiId, cityId, edgeType] of poiToCity) {

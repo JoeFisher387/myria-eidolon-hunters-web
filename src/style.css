@@ -80,6 +80,32 @@ canvas {
   color: #b9c2d6;
 }
 
+/* A small "you've arrived somewhere new" card - unlike .toast it never takes input or blocks
+   movement, and fades itself out a couple seconds after main.ts's showLocationBanner sets it. */
+.location-banner {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translate(-50%, -14px);
+  background: rgba(10, 8, 14, 0.88);
+  border: 1px solid #f2d675;
+  border-radius: 8px;
+  padding: 7px 18px;
+  font-size: 14px;
+  font-weight: bold;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  z-index: 25;
+}
+
+.location-banner.visible {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
 .battle-panel {
   position: absolute;
   left: 0;

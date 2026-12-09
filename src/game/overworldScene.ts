@@ -1,10 +1,10 @@
 import type { Scene } from "../engine/game";
 import type { InputManager, Direction } from "../engine/input";
 import { Camera } from "../engine/camera";
-import { TILE_SIZE, TERRAIN_COLORS, type TerrainTile } from "../engine/tilemap";
-import { generateWorld, type GeneratedWorld, type TownInfo, type TrainerSpawn, type PickupSpawn } from "./worldMapGenerator";
+import { TILE_SIZE, TERRAIN_COLORS, type TerrainTile, type TileData } from "../engine/tilemap";
+import { generateWorld, TOWN_RADIUS, type GeneratedWorld, type TownInfo, type TrainerSpawn, type PickupSpawn } from "./worldMapGenerator";
 import type { GameState } from "./gameState";
-import { badgeCount } from "./gameState";
+import { badgeCount, grantFlag } from "./gameState";
 import { getEncounterTable } from "../data/encounterTables";
 import { getItem } from "../data/itemRegistry";
 import { getNode } from "../data/worldGraph";
@@ -17,6 +17,15 @@ const TRAINER_VISION_RANGE = 4;
 const TRAINER_APPROACH_SECONDS = 0.5;
 const TRAINER_MESSAGE_SECONDS = 1.1;
 const TRAINER_PALETTE: TrainerPalette = { shirt: "#a23b3b", shirtShade: "#7a2b2b" };
+/** Terrain a wild Eidolon can actually be hiding in - the dirt path/town floor/cobble never rolls an encounter. */
+const ENCOUNTER_TERRAIN = new Set<TerrainTile>(["Grass", "Cave", "Water"]);
+/** A ground item that, once picked up, also unlocks the matching branch-route gate (see worldGraph.ts's requiredFlags). */
+const ITEM_FLAG_GRANTS: Record<string, string> = { ITEM_LANTERN: "Item_Lantern_Acquired" };
+const FLAG_SEAL_MESSAGES: Record<string, string> = {
+  Item_Lantern_Acquired: "It's pitch black in there - you'll need a Lantern to find your way.",
+  Ability_Surf_Unlocked: "The water's too deep to wade - you'll need to learn to Surf first.",
+  OlympionPass_Acquired: "The arena is sealed without the Olympion Pass.",
+};
 
 interface RuntimeTrainer extends TrainerSpawn {
   tileX: number;
@@ -41,6 +50,8 @@ export interface OverworldCallbacks {
   onTrainerBattle: (trainer: { id: string; displayName: string; team: { speciesId: string; level: number }[] }) => void;
   onPickupItem: (itemId: string, quantity: number) => void;
   onToast: (message: string) => void;
+  /** A short, non-blocking "you've arrived somewhere new" card - fired whenever the player's current town/route/POI changes. */
+  onLocationBanner: (label: string) => void;
 }
 
 export class OverworldScene implements Scene {
@@ -62,6 +73,7 @@ export class OverworldScene implements Scene {
   private activeTrainerEncounter: RuntimeTrainer | null = null;
   private encounterPhase: EncounterPhase | null = null;
   private encounterElapsed = 0;
+  private lastAreaLabel: string | undefined;
 
   constructor(state: GameState, callbacks: OverworldCallbacks) {
     this.world = generateWorld();
@@ -81,6 +93,29 @@ export class OverworldScene implements Scene {
     // Prune (not rebuild) so an untouched trainer's in-progress patrol position survives a battle elsewhere.
     this.trainers = this.trainers.filter((t) => !this.state.defeatedTrainers.has(t.id));
     this.pickups = this.pickups.filter((p) => !this.state.collectedPickups.has(p.id));
+  }
+
+  /** Announces wherever the player actually starts - called once the caller has finished placing them (a fresh game's spawn point, or a save's restored/clamped position), since that happens after this scene is constructed. */
+  announceStartingLocation(): void {
+    this.lastAreaLabel = this.currentAreaLabel(this.state.playerTileX, this.state.playerTileY);
+    if (this.lastAreaLabel) this.callbacks.onLocationBanner(this.lastAreaLabel);
+  }
+
+  private currentAreaLabel(x: number, y: number): string | undefined {
+    for (const town of this.world.towns.values()) {
+      if (Math.hypot(x - town.tileX, y - town.tileY) <= TOWN_RADIUS) return town.displayName;
+    }
+    const tile = this.world.tilemap.get(x, y);
+    if (tile?.edgeId) return this.world.routesByEdgeId.get(tile.edgeId)?.displayName;
+    return undefined;
+  }
+
+  private announceAreaIfChanged(x: number, y: number): void {
+    const label = this.currentAreaLabel(x, y);
+    if (label && label !== this.lastAreaLabel) {
+      this.callbacks.onLocationBanner(label);
+    }
+    this.lastAreaLabel = label;
   }
 
   getWorld(): GeneratedWorld {
@@ -139,20 +174,41 @@ export class OverworldScene implements Scene {
     this.camera.centerOn(this.pixelX, this.pixelY);
   }
 
+  /**
+   * The full "can the player actually move onto this tile" check - base terrain, a scattered
+   * obstacle, a one-way Ledge's direction, Water needing Surf, and any badge/flag/item gate
+   * attached to the route. Tilemap.isWalkable only covers the direction/state-independent part of
+   * this; everything that depends on which way you're facing or what you've unlocked lives here.
+   */
+  private canEnterTile(toX: number, toY: number, dir: Direction): { ok: boolean; message?: string } {
+    const tile = this.world.tilemap.get(toX, toY);
+    if (!tile || tile.terrain === "Void" || tile.terrain === "Wall" || tile.blocked) return { ok: false };
+    if (tile.terrain === "Ledge" && tile.ledgeDir !== dir) return { ok: false };
+    if (tile.terrain === "Water" && !this.state.unlockedFlags.has("Ability_Surf_Unlocked")) {
+      return { ok: false, message: FLAG_SEAL_MESSAGES.Ability_Surf_Unlocked };
+    }
+    if (tile.edgeId) {
+      const route = this.world.routesByEdgeId.get(tile.edgeId);
+      if (route?.requiredBadgeCount !== undefined && badgeCount(this.state) < route.requiredBadgeCount) {
+        return { ok: false, message: `The road is sealed - you need ${route.requiredBadgeCount} badge(s) to continue.` };
+      }
+      const missingFlag = route?.requiredFlags?.find((f) => !this.state.unlockedFlags.has(f));
+      if (missingFlag) return { ok: false, message: FLAG_SEAL_MESSAGES[missingFlag] ?? "You can't go this way yet." };
+      const missingItem = route?.requiredItems?.find((itemId) => (this.state.inventory.get(itemId) ?? 0) <= 0);
+      if (missingItem) return { ok: false, message: "You're missing something you need to go this way." };
+    }
+    return { ok: true };
+  }
+
   private tryStep(dir: Direction): void {
     const [dx, dy] = directionDelta(dir);
     const toX = this.state.playerTileX + dx;
     const toY = this.state.playerTileY + dy;
 
-    if (!this.world.tilemap.isWalkable(toX, toY)) return;
-
-    const tile = this.world.tilemap.get(toX, toY)!;
-    if (tile.edgeId) {
-      const route = this.world.routesByEdgeId.get(tile.edgeId);
-      if (route?.requiredBadgeCount !== undefined && badgeCount(this.state) < route.requiredBadgeCount) {
-        this.callbacks.onToast(`The road is sealed - you need ${route.requiredBadgeCount} badge(s) to continue.`);
-        return;
-      }
+    const result = this.canEnterTile(toX, toY, dir);
+    if (!result.ok) {
+      if (result.message) this.callbacks.onToast(result.message);
+      return;
     }
 
     this.animating = true;
@@ -173,6 +229,8 @@ export class OverworldScene implements Scene {
       }
     }
 
+    this.announceAreaIfChanged(this.state.playerTileX, this.state.playerTileY);
+
     // Walking straight onto a building's door auto-enters it - no interact press needed (handy on mobile).
     if (this.triggerBuildingAt(this.state.playerTileX, this.state.playerTileY)) return;
 
@@ -184,9 +242,12 @@ export class OverworldScene implements Scene {
       const item = getItem(pickup.itemId);
       this.callbacks.onToast(`You found ${pickup.quantity > 1 ? `${pickup.quantity}x ` : ""}${item.displayName}!`);
       this.callbacks.onPickupItem(pickup.itemId, pickup.quantity);
+      const grantedFlag = ITEM_FLAG_GRANTS[pickup.itemId];
+      if (grantedFlag) grantFlag(this.state, grantedFlag);
     }
 
-    if ((tile.terrain === "Route" || tile.terrain === "Grass") && tile.edgeId) {
+    // Only actual tall grass/cave floor/open water hides a wild Eidolon - the dirt path through it never does.
+    if (ENCOUNTER_TERRAIN.has(tile.terrain) && tile.edgeId) {
       const route = this.world.routesByEdgeId.get(tile.edgeId);
       if (route?.encounterProfileId && Math.random() < ENCOUNTER_CHANCE_PER_STEP) {
         const table = getEncounterTable(route.encounterProfileId);
@@ -336,7 +397,8 @@ export class OverworldScene implements Scene {
           ctx.fillStyle = TERRAIN_COLORS[terrain];
           ctx.fillRect(screenX, screenY, TILE_SIZE, TILE_SIZE);
         }
-        if (terrain === "Grass") this.renderGrassDecor(ctx, tx, ty, screenX, screenY);
+        if (tile?.decor) this.renderDecor(ctx, tile.decor, screenX, screenY);
+        if (terrain === "Ledge") this.renderLedgeEdge(ctx, tile!, screenX, screenY);
       }
     }
 
@@ -379,17 +441,69 @@ export class OverworldScene implements Scene {
     }
   }
 
-  /** A sparse, deterministic scatter of trees/bushes on open grass tiles - purely decorative (no collision change). */
-  private renderGrassDecor(ctx: CanvasRenderingContext2D, tx: number, ty: number, screenX: number, screenY: number): void {
-    const h = ((tx * 92821) ^ (ty * 68917)) >>> 0;
-    const roll = h % 23;
-    if (roll === 0) {
+  /** Draws whatever prop the generator scattered onto this tile (see worldMapGenerator.ts's scatterObstacles) - a Tree/Rock here also blocks movement, a Bush is decorative only. */
+  private renderDecor(ctx: CanvasRenderingContext2D, decor: NonNullable<TileData["decor"]>, screenX: number, screenY: number): void {
+    if (decor === "Tree") {
       const tree = getDecorImage("Tree");
-      if (tree) ctx.drawImage(tree, screenX - TILE_SIZE * 0.1, screenY - TILE_SIZE * 0.5, TILE_SIZE * 1.2, TILE_SIZE * 1.2);
-    } else if (roll === 1) {
+      if (tree) {
+        ctx.drawImage(tree, screenX - TILE_SIZE * 0.1, screenY - TILE_SIZE * 0.5, TILE_SIZE * 1.2, TILE_SIZE * 1.2);
+        return;
+      }
+      ctx.fillStyle = "#1f5c2b";
+      ctx.beginPath();
+      ctx.arc(screenX + TILE_SIZE / 2, screenY + TILE_SIZE * 0.45, TILE_SIZE * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (decor === "Bush") {
       const bush = getDecorImage("Bush");
-      if (bush) ctx.drawImage(bush, screenX, screenY + TILE_SIZE * 0.1, TILE_SIZE * 0.8, TILE_SIZE * 0.8);
+      if (bush) {
+        ctx.drawImage(bush, screenX, screenY + TILE_SIZE * 0.1, TILE_SIZE * 0.8, TILE_SIZE * 0.8);
+        return;
+      }
+      ctx.fillStyle = "#2f6b33";
+      ctx.beginPath();
+      ctx.arc(screenX + TILE_SIZE / 2, screenY + TILE_SIZE * 0.6, TILE_SIZE * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (decor === "Rock") {
+      const rock = getDecorImage("Rock");
+      if (rock) {
+        ctx.drawImage(rock, screenX, screenY, TILE_SIZE, TILE_SIZE);
+        return;
+      }
+      ctx.fillStyle = "#777a82";
+      ctx.beginPath();
+      ctx.ellipse(screenX + TILE_SIZE / 2, screenY + TILE_SIZE * 0.6, TILE_SIZE * 0.36, TILE_SIZE * 0.26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#4b4d52";
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
+  }
+
+  /** A short dark "lip" on a Ledge tile's blocked side - the visual tell for which way you can hop it. */
+  private renderLedgeEdge(ctx: CanvasRenderingContext2D, tile: TileData, screenX: number, screenY: number): void {
+    if (!tile.ledgeDir) return;
+    ctx.strokeStyle = "#3f3222";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    switch (tile.ledgeDir) {
+      case "Up":
+        ctx.moveTo(screenX, screenY + TILE_SIZE - 1);
+        ctx.lineTo(screenX + TILE_SIZE, screenY + TILE_SIZE - 1);
+        break;
+      case "Down":
+        ctx.moveTo(screenX, screenY + 1);
+        ctx.lineTo(screenX + TILE_SIZE, screenY + 1);
+        break;
+      case "Left":
+        ctx.moveTo(screenX + TILE_SIZE - 1, screenY);
+        ctx.lineTo(screenX + TILE_SIZE - 1, screenY + TILE_SIZE);
+        break;
+      case "Right":
+        ctx.moveTo(screenX + 1, screenY);
+        ctx.lineTo(screenX + 1, screenY + TILE_SIZE);
+        break;
+    }
+    ctx.stroke();
   }
 
   private renderBuildings(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }): void {

@@ -1,21 +1,25 @@
 /**
- * Builds a walkable Tilemap from the ported WorldGraph data: a small open
- * "town" area per city, and a story-spine "route" corridor connecting each
- * consecutive pair - mirroring the Roblox version's deterministic
- * island+corridor MVP geometry (see that repo's ProceduralWorldService
- * header), just as 2D tiles instead of 3D parts.
+ * Builds a walkable Tilemap from the ported WorldGraph data: a small open "town" area per city,
+ * and a route/field corridor for every edge in the graph - not just the story spine. Branch edges
+ * (cave entrances, water crossings, shrines/landmarks - see worldGraph.ts's branchEdges()) render
+ * with their own terrain (Cave, Water) and carry whatever ability/item/flag gate their destination
+ * node defines, so a once-dormant part of the ported data now actually shows up on the map.
  */
 
-import { CITIES, STORY_SPINE_ORDER, WORLD_EDGES } from "../data/worldGraph";
-import { Tilemap } from "../engine/tilemap";
+import { CITIES, STORY_SPINE_ORDER, WORLD_EDGES, WORLD_NODES, getNode } from "../data/worldGraph";
+import type { WorldEdge } from "../data/types";
+import { Tilemap, type TerrainTile } from "../engine/tilemap";
 import { getEncounterTable } from "../data/encounterTables";
+import type { Direction } from "../engine/input";
 
 const SCALE = 1 / 8;
-const TOWN_RADIUS = 6;
-/** The walkable grass field flanking each route - this is the "where do I grind wild encounters" space. */
+export const TOWN_RADIUS = 6;
+/** The walkable grass/cave/water field flanking each route - this is the "where do I grind wild encounters" space. */
 const ROUTE_FIELD_HALF_WIDTH = 5;
-/** A narrower dirt path running down the middle of that field, for a readable route through the grass. */
+/** A narrower dirt path running down the middle of a land route's field, for a readable way through. */
 const ROUTE_PATH_HALF_WIDTH = 1;
+/** How far out from the center path a ledge line sits. */
+const LEDGE_OFFSET = 3;
 const MARGIN = 10;
 
 export interface TownInfo {
@@ -31,9 +35,13 @@ export interface TownInfo {
 
 export interface RouteInfo {
   edgeId: string;
-  fromCityId: string;
+  fromCityId: string; // may be a POI id, not just a city, for a branch edge
   toCityId: string;
+  displayName: string;
   requiredBadgeCount?: number;
+  /** Story-progress flags required to pass (badge/item/ability gates all normalize to these - see GameState.unlockedFlags). */
+  requiredFlags?: string[];
+  requiredItems?: string[];
   encounterProfileId?: string;
 }
 
@@ -64,6 +72,10 @@ export interface GeneratedWorld {
 
 const TRAINER_NAMES = ["Scout Mira", "Ranger Odo", "Camper Lio", "Hiker Bram", "Trekker Yuna", "Forager Kai", "Wanderer Sol", "Pathfinder Ren", "Drifter Nix"];
 const PICKUP_ITEM_POOL = ["ITEM_POTION", "ITEM_STANDARD_CAPSULE"];
+/** The one branch route that hands out a key item instead of a random pickup - see worldGraph.ts's NODE_MYRIA_SOUTH_TRAIL. */
+const KEY_ITEM_ROUTES: Record<string, string> = {
+  NODE_MYRIA_SOUTH_TRAIL: "ITEM_LANTERN",
+};
 
 function worldToTile(x: number, z: number, originX: number, originZ: number): { x: number; y: number } {
   return { x: Math.round(x * SCALE) - originX, y: Math.round(z * SCALE) - originZ };
@@ -90,44 +102,132 @@ function lineTiles(x0: number, y0: number, x1: number, y1: number): Array<{ cx: 
 }
 
 /**
- * Stamps a whole walkable field along a route: a wide band of wild-encounter Grass (the actual
- * "where do I train" space, à la a classic handheld RPG's tall grass) with a narrower dirt Route
- * path running down the middle of it so the way through is still readable. Both carry the edge's
- * id, so either one rolls wild encounters and is blocked by the same badge gate.
+ * Stamps a whole walkable field along a route - a wide band (the actual "where do I train" space,
+ * à la a classic handheld RPG's tall grass/cave floor/open water) and, when `pathTerrain` is given,
+ * a narrower strip down the middle that overrides it (a dirt path through grass; caves and water
+ * crossings skip this second pass and are just one uniform field). Both carry the edge's id, so any
+ * of it rolls wild encounters and is blocked by the same badge/flag gate.
  */
-function stampRoute(tilemap: Tilemap, centers: Array<{ cx: number; cy: number }>, edgeId: string) {
+function stampField(
+  tilemap: Tilemap,
+  centers: Array<{ cx: number; cy: number }>,
+  edgeId: string,
+  fieldTerrain: TerrainTile,
+  pathTerrain: TerrainTile | undefined,
+  fieldHalfWidth: number,
+  pathHalfWidth: number | undefined,
+) {
   for (const { cx, cy } of centers) {
-    for (let dy = -ROUTE_FIELD_HALF_WIDTH; dy <= ROUTE_FIELD_HALF_WIDTH; dy++) {
-      for (let dx = -ROUTE_FIELD_HALF_WIDTH; dx <= ROUTE_FIELD_HALF_WIDTH; dx++) {
+    for (let dy = -fieldHalfWidth; dy <= fieldHalfWidth; dy++) {
+      for (let dx = -fieldHalfWidth; dx <= fieldHalfWidth; dx++) {
         const px = cx + dx;
         const py = cy + dy;
         const existing = tilemap.get(px, py);
         if (existing && existing.terrain === "Void") {
-          tilemap.set(px, py, { terrain: "Grass", edgeId });
+          tilemap.set(px, py, { terrain: fieldTerrain, edgeId });
         }
       }
     }
   }
-  // Second pass so the dirt path always wins over grass where the two overlap.
+  if (!pathTerrain || pathHalfWidth === undefined) return;
   for (const { cx, cy } of centers) {
-    for (let dy = -ROUTE_PATH_HALF_WIDTH; dy <= ROUTE_PATH_HALF_WIDTH; dy++) {
-      for (let dx = -ROUTE_PATH_HALF_WIDTH; dx <= ROUTE_PATH_HALF_WIDTH; dx++) {
+    for (let dy = -pathHalfWidth; dy <= pathHalfWidth; dy++) {
+      for (let dx = -pathHalfWidth; dx <= pathHalfWidth; dx++) {
         const px = cx + dx;
         const py = cy + dy;
         const existing = tilemap.get(px, py);
-        if (existing && existing.terrain === "Grass" && existing.edgeId === edgeId) {
-          tilemap.set(px, py, { terrain: "Route", edgeId });
+        if (existing && existing.terrain === fieldTerrain && existing.edgeId === edgeId) {
+          tilemap.set(px, py, { terrain: pathTerrain, edgeId });
         }
       }
     }
   }
 }
 
+/**
+ * Carves two one-way "hop down toward the path" lines into a land route's grass field, Pokémon
+ * ledge-style: cross one moving toward the center path and you're through for good, but you can't
+ * come back the way you came - so wandering out into the deep grass still has a quick, fight-free
+ * way back to the safe path without walking out the same way you walked in.
+ */
+function stampLedges(
+  tilemap: Tilemap,
+  centers: Array<{ cx: number; cy: number }>,
+  edgeId: string,
+  from: { x: number; y: number },
+  to: { x: number; y: number },
+) {
+  const totalDx = to.x - from.x;
+  const totalDy = to.y - from.y;
+  const horizontal = Math.abs(totalDx) >= Math.abs(totalDy);
+  const start = Math.floor(centers.length * 0.15);
+  const end = Math.ceil(centers.length * 0.85);
+  for (let i = start; i < end; i++) {
+    const { cx, cy } = centers[i];
+    if (horizontal) {
+      placeLedge(tilemap, cx, cy + LEDGE_OFFSET, edgeId, "Up");
+      placeLedge(tilemap, cx, cy - LEDGE_OFFSET, edgeId, "Down");
+    } else {
+      placeLedge(tilemap, cx + LEDGE_OFFSET, cy, edgeId, "Left");
+      placeLedge(tilemap, cx - LEDGE_OFFSET, cy, edgeId, "Right");
+    }
+  }
+}
+
+function placeLedge(tilemap: Tilemap, x: number, y: number, edgeId: string, dir: Direction) {
+  const existing = tilemap.get(x, y);
+  if (existing && existing.terrain === "Grass" && existing.edgeId === edgeId) {
+    tilemap.set(x, y, { terrain: "Ledge", edgeId, ledgeDir: dir });
+  }
+}
+
+function hasBlockedNeighbor(tilemap: Tilemap, x: number, y: number): boolean {
+  return !!(tilemap.get(x + 1, y)?.blocked || tilemap.get(x - 1, y)?.blocked || tilemap.get(x, y + 1)?.blocked || tilemap.get(x, y - 1)?.blocked);
+}
+
+/** A sparse, deterministic scatter of trees (block movement) and bushes (purely decorative) in grass, and rocks (block) in caves. */
+function scatterObstacles(tilemap: Tilemap): void {
+  for (let y = 0; y < tilemap.height; y++) {
+    for (let x = 0; x < tilemap.width; x++) {
+      const tile = tilemap.get(x, y);
+      if (!tile) continue;
+      const h = ((x * 92821) ^ (y * 68917)) >>> 0;
+      const roll = h % 100;
+      if (tile.terrain === "Grass") {
+        if (roll < 5) {
+          if (!hasBlockedNeighbor(tilemap, x, y)) tilemap.set(x, y, { ...tile, decor: "Tree", blocked: true });
+        } else if (roll < 9) {
+          tilemap.set(x, y, { ...tile, decor: "Bush" });
+        }
+      } else if (tile.terrain === "Cave") {
+        if (roll < 6 && !hasBlockedNeighbor(tilemap, x, y)) {
+          tilemap.set(x, y, { ...tile, decor: "Rock", blocked: true });
+        }
+      }
+    }
+  }
+}
+
+/** A branch POI's own name if either endpoint is one, else "A-B Route" for a plain city-to-city edge. */
+function routeDisplayName(fromId: string, toId: string): string {
+  const fromNode = getNode(fromId);
+  const toNode = getNode(toId);
+  const poi = toNode && toNode.nodeType !== "City" ? toNode : fromNode && fromNode.nodeType !== "City" ? fromNode : undefined;
+  if (poi) return poi.displayName;
+  return `${fromNode?.displayName ?? fromId}-${toNode?.displayName ?? toId} Route`;
+}
+
+function fieldTerrainFor(edgeType: WorldEdge["edgeType"]): { field: TerrainTile; path: TerrainTile | undefined } {
+  if (edgeType === "WaterRoute") return { field: "Water", path: undefined };
+  if (edgeType === "CaveRoute") return { field: "Cave", path: undefined };
+  return { field: "Grass", path: "Route" };
+}
+
 export function generateWorld(): GeneratedWorld {
-  const minX = Math.min(...CITIES.map((c) => c.x)) * SCALE;
-  const maxX = Math.max(...CITIES.map((c) => c.x)) * SCALE;
-  const minZ = Math.min(...CITIES.map((c) => c.z)) * SCALE;
-  const maxZ = Math.max(...CITIES.map((c) => c.z)) * SCALE;
+  const minX = Math.min(...WORLD_NODES.map((n) => n.x)) * SCALE;
+  const maxX = Math.max(...WORLD_NODES.map((n) => n.x)) * SCALE;
+  const minZ = Math.min(...WORLD_NODES.map((n) => n.z)) * SCALE;
+  const maxZ = Math.max(...WORLD_NODES.map((n) => n.z)) * SCALE;
 
   const originX = Math.floor(minX) - MARGIN;
   const originZ = Math.floor(minZ) - MARGIN;
@@ -135,38 +235,72 @@ export function generateWorld(): GeneratedWorld {
   const height = Math.ceil(maxZ - minZ) + MARGIN * 2;
 
   const tilemap = new Tilemap(width, height);
-  const cityTile = new Map<string, { x: number; y: number }>();
-  for (const city of CITIES) {
-    cityTile.set(city.id, worldToTile(city.x, city.z, originX, originZ));
+  const nodeTile = new Map<string, { x: number; y: number }>();
+  for (const node of WORLD_NODES) {
+    nodeTile.set(node.id, worldToTile(node.x, node.z, originX, originZ));
   }
+  const cityTiles = CITIES.map((c) => nodeTile.get(c.id)!);
+  const nearAnyTown = (x: number, y: number) => cityTiles.some((t) => Math.hypot(x - t.x, y - t.y) <= TOWN_RADIUS + 1);
 
-  // Routes first, so towns always draw cleanly on top at their junctions.
   const routesByEdgeId = new Map<string, RouteInfo>();
   const trainers: TrainerSpawn[] = [];
   const pickups: PickupSpawn[] = [];
-  const spineEdgeIds = new Set(WORLD_EDGES.filter((e) => e.id.startsWith("EDGE_SPINE_")).map((e) => e.id));
+
   for (const edge of WORLD_EDGES) {
-    if (!spineEdgeIds.has(edge.id)) continue;
-    const from = cityTile.get(edge.fromNodeId);
-    const to = cityTile.get(edge.toNodeId);
-    if (!from || !to) continue; // The final spine step (Boreas -> Olympion) isn't a city; skip for this v1 overworld.
+    if (edge.id.startsWith("EDGE_GYM_")) continue; // in-town door, not an overworld route
+    const from = nodeTile.get(edge.fromNodeId);
+    const to = nodeTile.get(edge.toNodeId);
+    if (!from || !to) continue;
+
     const centers = lineTiles(from.x, from.y, to.x, to.y);
-    stampRoute(tilemap, centers, edge.id);
+    const { field, path } = fieldTerrainFor(edge.edgeType);
+    stampField(tilemap, centers, edge.id, field, path, ROUTE_FIELD_HALF_WIDTH, path ? ROUTE_PATH_HALF_WIDTH : undefined);
+    if (edge.edgeType === "LandRoute" && centers.length >= 8) {
+      stampLedges(tilemap, centers, edge.id, from, to);
+    }
+
+    const fromNode = getNode(edge.fromNodeId);
+    const toNode = getNode(edge.toNodeId);
+    const requiredFlags = Array.from(
+      new Set([...(edge.requiredAbilities?.map((a) => `Ability_${a}_Unlocked`) ?? []), ...(toNode?.requiredFlags ?? []), ...(fromNode?.requiredFlags ?? [])]),
+    );
+
     routesByEdgeId.set(edge.id, {
       edgeId: edge.id,
       fromCityId: edge.fromNodeId,
       toCityId: edge.toNodeId,
+      displayName: routeDisplayName(edge.fromNodeId, edge.toNodeId),
       requiredBadgeCount: edge.requiredBadgeCount,
-      encounterProfileId: edge.encounterProfileId,
+      requiredFlags: requiredFlags.length ? requiredFlags : undefined,
+      requiredItems: edge.requiredItems,
+      encounterProfileId: edge.encounterProfileId ?? toNode?.encounterProfileId ?? fromNode?.encounterProfileId,
     });
 
-    // One wandering trainer per route, pacing a short stretch near its middle third.
-    const table = edge.encounterProfileId ? getEncounterTable(edge.encounterProfileId) : undefined;
-    if (table && centers.length >= 6) {
+    if (edge.edgeType === "WaterRoute") continue; // no patrolling trainers or dry-land pickups on a water crossing
+
+    // Trainers/pickups only belong in the open field between towns - a short branch route (the
+    // Myria South Trail, the Nemean Cave entrance...) can easily be entirely within a town's own
+    // radius at both ends, and spawning a trainer there used to force a battle right at spawn.
+    let safeStart = centers.findIndex((c) => !nearAnyTown(c.cx, c.cy));
+    let safeEnd = -1;
+    for (let i = centers.length - 1; i >= 0; i--) {
+      if (!nearAnyTown(centers[i].cx, centers[i].cy)) {
+        safeEnd = i;
+        break;
+      }
+    }
+    if (safeStart === -1 || safeEnd === -1 || safeEnd <= safeStart) {
+      safeStart = -1;
+      safeEnd = -1;
+    }
+
+    const route = routesByEdgeId.get(edge.id)!;
+    const table = route.encounterProfileId ? getEncounterTable(route.encounterProfileId) : undefined;
+    if (table && safeStart !== -1 && safeEnd - safeStart >= 4) {
       const dominant = [...table.entries].sort((a, b) => b.weight - a.weight).slice(0, 2);
       const level = table.levelRangeDefault[1];
-      const idxA = Math.floor(centers.length * 0.4);
-      const idxB = Math.min(centers.length - 1, idxA + 3);
+      const idxA = safeStart + Math.floor((safeEnd - safeStart) * 0.4);
+      const idxB = Math.min(safeEnd, idxA + 3);
       trainers.push({
         id: edge.id,
         displayName: TRAINER_NAMES[trainers.length % TRAINER_NAMES.length],
@@ -176,21 +310,24 @@ export function generateWorld(): GeneratedWorld {
       });
     }
 
-    // One item lying on the ground near the route's far end, away from the trainer's patrol.
-    if (centers.length >= 4) {
-      const idx = Math.floor(centers.length * 0.75);
+    if (safeStart !== -1) {
+      const idx = safeStart + Math.floor((safeEnd - safeStart) * 0.75);
+      const keyItem = KEY_ITEM_ROUTES[edge.toNodeId] ?? KEY_ITEM_ROUTES[edge.fromNodeId];
       pickups.push({
         id: `PICKUP_${edge.id}`,
-        itemId: PICKUP_ITEM_POOL[pickups.length % PICKUP_ITEM_POOL.length],
+        itemId: keyItem ?? PICKUP_ITEM_POOL[pickups.length % PICKUP_ITEM_POOL.length],
         quantity: 1,
         tile: { x: centers[idx].cx, y: centers[idx].cy },
       });
     }
   }
 
+  scatterObstacles(tilemap);
+
+  // Towns stamp last, so they always draw cleanly (and clear any stray obstacle) at every junction.
   const towns = new Map<string, TownInfo>();
   for (const city of CITIES) {
-    const tile = cityTile.get(city.id)!;
+    const tile = nodeTile.get(city.id)!;
     stampCircle(tilemap, tile.x, tile.y, TOWN_RADIUS, "TownFloor");
     towns.set(city.id, {
       cityId: city.id,

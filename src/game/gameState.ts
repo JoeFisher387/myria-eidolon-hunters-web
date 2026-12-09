@@ -26,6 +26,9 @@ export interface GameState {
   defeatedTrainers: Set<string>; // route trainer ids (one per route edge), beaten and gone for good
   collectedPickups: Set<string>; // ground item pickup ids, collected and gone for good
 
+  /** Generic story-progress flags (e.g. "Item_Lantern_Acquired", "Ability_Surf_Unlocked") that gate branch routes in worldGraph.ts. */
+  unlockedFlags: Set<string>;
+
   nextInstanceSeq: number;
 }
 
@@ -51,8 +54,16 @@ export function createNewGameState(): GameState {
     caughtSpecies: new Set(),
     defeatedTrainers: new Set(),
     collectedPickups: new Set(),
+    unlockedFlags: new Set(),
     nextInstanceSeq: 0,
   };
+}
+
+/** Grants a story-progress flag; returns whether it was newly granted (false if already held). */
+export function grantFlag(state: GameState, flag: string): boolean {
+  if (state.unlockedFlags.has(flag)) return false;
+  state.unlockedFlags.add(flag);
+  return true;
 }
 
 export function badgeCount(state: GameState): number {

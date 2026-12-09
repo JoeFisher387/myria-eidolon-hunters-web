@@ -21,6 +21,7 @@ interface SavedGameState {
   caughtSpecies: string[];
   defeatedTrainers?: string[]; // optional: absent in saves from before route trainers existed
   collectedPickups?: string[]; // optional: absent in saves from before ground item pickups existed
+  unlockedFlags?: string[]; // optional: absent in saves from before branch-route flags existed
 }
 
 export function saveGame(state: GameState): void {
@@ -39,6 +40,7 @@ export function saveGame(state: GameState): void {
     caughtSpecies: Array.from(state.caughtSpecies),
     defeatedTrainers: Array.from(state.defeatedTrainers),
     collectedPickups: Array.from(state.collectedPickups),
+    unlockedFlags: Array.from(state.unlockedFlags),
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
@@ -76,6 +78,7 @@ export function loadGame(): GameState | undefined {
       caughtSpecies: new Set(saved.caughtSpecies),
       defeatedTrainers: new Set(saved.defeatedTrainers ?? []),
       collectedPickups: new Set(saved.collectedPickups ?? []),
+      unlockedFlags: new Set(saved.unlockedFlags ?? []),
       nextInstanceSeq: 0,
     };
   } catch {

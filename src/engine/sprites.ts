@@ -6,7 +6,7 @@
 import type { TerrainTile } from "./tilemap";
 
 export type DoorKind = "Gym" | "Shop" | "Healing";
-export type DecorKind = "Tree" | "Bush";
+export type DecorKind = "Tree" | "Bush" | "Rock";
 
 const TERRAIN_SOURCES: Partial<Record<TerrainTile, string>> = {
   Grass: "tiles/grass.png",
@@ -21,7 +21,10 @@ const DOOR_SOURCES: Record<DoorKind, string> = {
   Gym: "tiles/door_gray.png",
 };
 
-const DECOR_SOURCES: Record<DecorKind, string> = {
+// No freestanding Rock sprite in the CC0 pack this ported from - OverworldScene falls back to a
+// drawn boulder shape for that one, the same way every terrain/decor kind falls back to flat color
+// or a shape if its image never loads.
+const DECOR_SOURCES: Partial<Record<DecorKind, string>> = {
   Tree: "tiles/tree_green.png",
   Bush: "tiles/bush_green.png",
 };

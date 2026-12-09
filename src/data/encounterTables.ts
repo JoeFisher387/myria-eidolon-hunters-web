@@ -43,7 +43,62 @@ function buildTable(route: RouteSpec): [string, EncounterTable] {
   return [profileId, { id: profileId, levelRangeDefault: route.levelRange, entries }];
 }
 
-export const ENCOUNTER_TABLES: Record<string, EncounterTable> = Object.fromEntries(ROUTES.map(buildTable));
+/**
+ * Branch-route tables (caves, water crossings, shrines/landmarks) for the POIs defined in
+ * worldGraph.ts's POINTS_OF_INTEREST - these sit off the story spine, so levels are pegged to
+ * roughly where that POI's region falls in story order rather than a strict ladder.
+ */
+function buildExtraTable(id: string, levelRange: [number, number], entries: [string, number][]): [string, EncounterTable] {
+  return [
+    id,
+    {
+      id,
+      levelRangeDefault: levelRange,
+      entries: entries.map(([speciesId, weight]) => ({ speciesId, tier: "Common", weight, minLevel: levelRange[0], maxLevel: levelRange[1] })),
+    },
+  ];
+}
+
+const EXTRA_TABLES: Record<string, EncounterTable> = Object.fromEntries([
+  buildExtraTable("ENCOUNTER_MYRIA_SOUTH_TRAIL", [3, 7], [
+    ["VALOR_PAWRITE", 45],
+    ["MORTAL_TAMIMP", 35],
+    ["VERDANT_SPRIGGLE", 20],
+  ]),
+  buildExtraTable("ENCOUNTER_NEMEAN_CAVE", [16, 22], [
+    ["SHADE_WISPIN", 40],
+    ["VENOM_TOXIPUP", 40],
+    ["SHADE_SHADIMP", 10],
+    ["MORTAL_PLAINOX", 10],
+  ]),
+  buildExtraTable("ENCOUNTER_PYRGOS_CALDERA", [24, 30], [
+    ["OBSIDIAN_CHIPROCK", 45],
+    ["FLAME_PYROLYNX", 35],
+    ["OBSIDIAN_SHARDOX", 20],
+  ]),
+  buildExtraTable("ENCOUNTER_FOREST_SHRINE", [8, 14], [
+    ["VERDANT_THORNIP", 45],
+    ["VERDANT_SPRIGGLE", 35],
+    ["MORTAL_NORMAN", 20],
+  ]),
+  buildExtraTable("ENCOUNTER_ICE_TEMPLE", [38, 45], [
+    ["FROST_FROSTO", 45],
+    ["FROST_GLACIBEAR", 25],
+    ["FROST_CHILLIP", 30],
+  ]),
+  buildExtraTable("ENCOUNTER_LIGHTHOUSE_NAXIA", [34, 40], [
+    ["LIGHT_GLOWTAIL", 45],
+    ["LIGHT_LUMIPUP", 35],
+    ["LIGHT_RADIHOUND", 20],
+  ]),
+  buildExtraTable("ENCOUNTER_HERONS_CROSSING", [30, 36], [
+    ["TIDE_SPLASHAWK", 45],
+    ["TIDE_AQUIBBLE", 35],
+    ["TIDE_TORRENTO", 20],
+  ]),
+]);
+
+export const ENCOUNTER_TABLES: Record<string, EncounterTable> = { ...Object.fromEntries(ROUTES.map(buildTable)), ...EXTRA_TABLES };
 
 export function getEncounterTable(profileId: string): EncounterTable | undefined {
   return ENCOUNTER_TABLES[profileId];
