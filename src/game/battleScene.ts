@@ -1,0 +1,238 @@
+import type { Scene } from "../engine/game";
+import type { InputManager } from "../engine/input";
+import type { EidolonInstance } from "../data/types";
+import { BattleSession, type BattleActionResult, type BattleOutcome } from "../battle/battleSession";
+import { getSpecies } from "../data/speciesRegistry";
+import { getMove } from "../data/moveRegistry";
+import { getItem, tryGetItem } from "../data/itemRegistry";
+import { colorForTypes } from "../engine/typeColors";
+import { computeCaptureChance } from "../battle/captureCalculator";
+import type { GameState } from "./gameState";
+import { consumeItem } from "./gameState";
+
+export interface BattleResult {
+  outcome: BattleOutcome;
+  evolved?: { from: string; to: string };
+}
+
+export class BattleScene implements Scene {
+  private session: BattleSession;
+  private state: GameState;
+  private container: HTMLElement;
+  private root: HTMLDivElement;
+  private logEl: HTMLDivElement;
+  private moveGridEl: HTMLDivElement;
+  private actionsEl: HTMLDivElement;
+  private pickerEl: HTMLDivElement;
+  private onEnd: (result: BattleResult) => void;
+  private ended = false;
+
+  constructor(state: GameState, session: BattleSession, container: HTMLElement, onEnd: (result: BattleResult) => void) {
+    this.state = state;
+    this.session = session;
+    this.container = container;
+    this.onEnd = onEnd;
+
+    this.root = document.createElement("div");
+    this.root.className = "battle-panel";
+
+    this.logEl = document.createElement("div");
+    this.logEl.className = "battle-log";
+
+    this.moveGridEl = document.createElement("div");
+    this.moveGridEl.className = "battle-moves";
+
+    this.actionsEl = document.createElement("div");
+    this.actionsEl.className = "battle-actions";
+
+    this.pickerEl = document.createElement("div");
+    this.pickerEl.className = "battle-picker hidden";
+
+    this.root.appendChild(this.logEl);
+    this.root.appendChild(this.moveGridEl);
+    this.root.appendChild(this.actionsEl);
+    this.root.appendChild(this.pickerEl);
+
+    this.renderLog(["A wild Eidolon appeared!"]);
+    this.renderActions();
+    this.renderMoveGrid();
+  }
+
+  onEnter(): void {
+    this.container.appendChild(this.root);
+  }
+
+  onExit(): void {
+    this.root.remove();
+  }
+
+  update(_dt: number, _input: InputManager): void {
+    // Purely event-driven (DOM button clicks); nothing to poll per frame.
+  }
+
+  render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    ctx.fillStyle = "#14161f";
+    ctx.fillRect(0, 0, width, height);
+
+    this.renderCombatant(ctx, this.session.opponent, width * 0.72, height * 0.28, true);
+    this.renderCombatant(ctx, this.session.player, width * 0.28, height * 0.62, false);
+  }
+
+  private renderCombatant(ctx: CanvasRenderingContext2D, instance: EidolonInstance, cx: number, cy: number, isFoe: boolean): void {
+    const species = getSpecies(instance.speciesId);
+    const radius = isFoe ? 44 : 52;
+    ctx.fillStyle = colorForTypes(species.typeIds);
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#101010";
+    ctx.font = "bold 20px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(species.displayName.slice(0, 2).toUpperCase(), cx, cy + 1);
+
+    const barWidth = 150;
+    const barX = cx - barWidth / 2;
+    const barY = cy + radius + 14;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 13px sans-serif";
+    ctx.fillText(`${species.displayName} Lv.${instance.level}`, cx, barY - 6);
+
+    ctx.fillStyle = "#333";
+    ctx.fillRect(barX, barY, barWidth, 10);
+    const hpFraction = Math.max(0, instance.currentHP / instance.stats.HP);
+    ctx.fillStyle = hpFraction > 0.5 ? "#4caf50" : hpFraction > 0.2 ? "#e0a030" : "#d9432e";
+    ctx.fillRect(barX, barY, barWidth * hpFraction, 10);
+    ctx.strokeStyle = "#000";
+    ctx.strokeRect(barX, barY, barWidth, 10);
+
+    ctx.fillStyle = "#ccc";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(`${instance.currentHP}/${instance.stats.HP} HP`, cx, barY + 22);
+  }
+
+  private renderLog(lines: string[]): void {
+    this.logEl.innerHTML = "";
+    for (const line of lines) {
+      const p = document.createElement("div");
+      p.textContent = line;
+      this.logEl.appendChild(p);
+    }
+    this.logEl.scrollTop = this.logEl.scrollHeight;
+  }
+
+  private button(text: string, className: string, onClick: () => void): HTMLButtonElement {
+    const btn = document.createElement("button");
+    btn.textContent = text;
+    btn.className = className;
+    btn.onclick = onClick;
+    return btn;
+  }
+
+  private renderMoveGrid(): void {
+    this.moveGridEl.innerHTML = "";
+    if (this.session.pendingPlayerSwitch) return;
+    for (const moveId of this.session.player.moves) {
+      const move = getMove(moveId);
+      const btn = this.button(`${move.displayName}`, "move-button", () => this.handleAction(() => this.session.submitMove(moveId)));
+      btn.style.borderColor = colorFor(move.typeId);
+      this.moveGridEl.appendChild(btn);
+    }
+  }
+
+  private renderActions(): void {
+    this.actionsEl.innerHTML = "";
+    if (this.session.pendingPlayerSwitch) {
+      this.openSwitchPicker(true);
+      return;
+    }
+
+    if (this.session.opponentKind === "Wild") {
+      const captureItemId = firstCaptureItem(this.state);
+      const captureBtn = this.button(captureItemId ? `Capture (${getItem(captureItemId).displayName})` : "Capture (none left)", "action-button capture", () => {
+        if (!captureItemId) return;
+        this.handleCapture(captureItemId);
+      });
+      captureBtn.disabled = !captureItemId;
+      this.actionsEl.appendChild(captureBtn);
+    }
+
+    const switchBtn = this.button("Switch", "action-button switch", () => this.openSwitchPicker(false));
+    this.actionsEl.appendChild(switchBtn);
+
+    const fleeBtn = this.button("Flee", "action-button flee", () => this.handleAction(() => this.session.flee()));
+    this.actionsEl.appendChild(fleeBtn);
+  }
+
+  private openSwitchPicker(forced: boolean): void {
+    this.pickerEl.innerHTML = "";
+    this.pickerEl.classList.remove("hidden");
+
+    const title = document.createElement("div");
+    title.className = "picker-title";
+    title.textContent = "Choose your Eidolon";
+    this.pickerEl.appendChild(title);
+
+    this.session.party.forEach((p, index) => {
+      if (index === this.session.playerIndex) return;
+      if (p.currentHP <= 0) return;
+      const species = getSpecies(p.speciesId);
+      const row = this.button(`${species.displayName} Lv.${p.level} (${p.currentHP}/${p.stats.HP})`, "picker-row", () => {
+        this.pickerEl.classList.add("hidden");
+        this.handleAction(() => this.session.submitSwitch(index));
+      });
+      this.pickerEl.appendChild(row);
+    });
+
+    if (!forced) {
+      const cancel = this.button("Cancel", "picker-row cancel", () => this.pickerEl.classList.add("hidden"));
+      this.pickerEl.appendChild(cancel);
+    } else {
+      const fleeInstead = this.button("Flee instead", "picker-row cancel", () => {
+        this.pickerEl.classList.add("hidden");
+        this.handleAction(() => this.session.flee());
+      });
+      this.pickerEl.appendChild(fleeInstead);
+    }
+  }
+
+  private handleCapture(itemId: string): void {
+    consumeItem(this.state, itemId, 1);
+    const result = this.session.attemptCapture(itemId, computeCaptureChance);
+    this.renderLog(result.log);
+    if (result.success) {
+      this.finish({ outcome: "Captured" });
+    } else {
+      this.renderActions();
+      this.renderMoveGrid();
+    }
+  }
+
+  private handleAction(run: () => BattleActionResult): void {
+    const result = run();
+    this.renderLog(result.log);
+    this.renderActions();
+    this.renderMoveGrid();
+    if (this.session.status === "Ended" && result.outcome) {
+      this.finish({ outcome: result.outcome, evolved: result.evolved });
+    }
+  }
+
+  private finish(result: BattleResult): void {
+    if (this.ended) return;
+    this.ended = true;
+    setTimeout(() => this.onEnd(result), 900);
+  }
+}
+
+function colorFor(typeId: string): string {
+  return colorForTypes([typeId]);
+}
+
+function firstCaptureItem(state: GameState): string | undefined {
+  const CAPTURE_ITEMS = ["ITEM_PRIME_CAPSULE", "ITEM_GREATER_CAPSULE", "ITEM_STANDARD_CAPSULE"];
+  for (const itemId of CAPTURE_ITEMS) {
+    if ((state.inventory.get(itemId) ?? 0) > 0 && tryGetItem(itemId)) return itemId;
+  }
+  return undefined;
+}

@@ -1,20 +1,28 @@
 import "./style.css";
 import { Game } from "./engine/game";
 import { OverworldScene, type OverworldCallbacks, cityDisplayName } from "./game/overworldScene";
-import { createNewGameState, addToParty, nextInstanceId } from "./game/gameState";
+import { BattleScene, type BattleResult } from "./game/battleScene";
+import { createNewGameState, addToParty, firstLivingPartyIndex } from "./game/gameState";
+import { createInstance } from "./battle/progression";
+import { BattleSession } from "./battle/battleSession";
+import { rollWildEncounter } from "./battle/wildEncounter";
+import { startGymBattle } from "./game/gymChallenge";
 import { getSpecies } from "./data/speciesRegistry";
-import { calculateAllStats, experienceForLevel } from "./battle/statCalculator";
 
 const app = document.querySelector<HTMLDivElement>("#app")!;
+
+const gameContainer = document.createElement("div");
+gameContainer.className = "game-container";
+app.appendChild(gameContainer);
 
 const canvas = document.createElement("canvas");
 canvas.width = 640;
 canvas.height = 480;
-app.appendChild(canvas);
+gameContainer.appendChild(canvas);
 
 const toast = document.createElement("div");
 toast.className = "toast";
-app.appendChild(toast);
+gameContainer.appendChild(toast);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 function showToast(message: string): void {
   toast.textContent = message;
@@ -24,29 +32,57 @@ function showToast(message: string): void {
 }
 
 const state = createNewGameState();
+addToParty(state, createInstance("FLAME_EMBERCUB", 5)); // Starter grant, mirroring the Roblox onboarding Embercub.
 
-// Starter grant, mirroring the Roblox version's onboarding Embercub.
-function createStarter() {
-  const species = getSpecies("FLAME_EMBERCUB");
-  const level = 5;
-  return {
-    instanceId: nextInstanceId(),
-    speciesId: species.id,
-    level,
-    experience: experienceForLevel(level),
-    stats: calculateAllStats(species.baseStats, level),
-    currentHP: calculateAllStats(species.baseStats, level).HP,
-    moves: species.levelUpMoves.filter((m) => m.level <= level).slice(-4).map((m) => m.moveId),
-  };
+const game = new Game(canvas);
+
+function returnToOverworld(): void {
+  game.setScene(overworld);
 }
-addToParty(state, createStarter());
+
+function finishBattle(result: BattleResult, badgeId?: string): void {
+  if (result.outcome === "Won" && badgeId) {
+    state.badges.add(badgeId);
+    showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
+  } else if (result.outcome === "Captured") {
+    showToast("Added to your party/storage!");
+  } else if (result.outcome === "Lost") {
+    showToast("You blacked out... your party needs healing.");
+    for (const p of state.party) {
+      const species = getSpecies(p.speciesId);
+      p.currentHP = Math.max(p.currentHP, Math.floor(species.baseStats.HP * 0.1) || 1);
+    }
+  }
+  if (result.evolved) {
+    showToast(`Evolved into ${getSpecies(result.evolved.to).displayName}!`);
+  }
+  returnToOverworld();
+}
 
 const callbacks: OverworldCallbacks = {
   onWildEncounter: (encounterProfileId) => {
-    showToast(`(Wild battle coming soon - rolled from ${encounterProfileId})`);
+    const wild = rollWildEncounter(encounterProfileId);
+    if (!wild) return;
+    const playerIndex = firstLivingPartyIndex(state);
+    if (playerIndex === -1) {
+      showToast("Your party has no usable Eidolon! Visit a Revival Center.");
+      return;
+    }
+    const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
+    const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
+    game.setScene(battle);
   },
   onGymChallenge: (cityId) => {
-    showToast(`(Gym challenge at ${cityDisplayName(cityId)} coming soon)`);
+    const { session, reason } = startGymBattle(state, cityId);
+    if (!session) {
+      if (reason === "BadgeAlreadyEarned") showToast(`You've already beaten ${cityDisplayName(cityId)}'s Gym.`);
+      else if (reason === "NoUsableEidolon") showToast("Your party has no usable Eidolon! Visit a Revival Center.");
+      else showToast(`This Gym isn't ready yet.`);
+      return;
+    }
+    const badgeId = session.rewards?.badgeId;
+    const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, badgeId));
+    game.setScene(battle);
   },
   onShop: (cityId) => {
     showToast(`(Shop at ${cityDisplayName(cityId)} coming soon)`);
@@ -57,7 +93,6 @@ const callbacks: OverworldCallbacks = {
   onToast: showToast,
 };
 
-const game = new Game(canvas);
 const overworld = new OverworldScene(state, callbacks);
 
 // Start the player at Myria's town center.
