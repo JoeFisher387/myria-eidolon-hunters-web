@@ -1,22 +1,71 @@
 import "./style.css";
-import { SPECIES_DEFINITIONS } from "./data/speciesRegistry";
+import { Game } from "./engine/game";
+import { OverworldScene, type OverworldCallbacks, cityDisplayName } from "./game/overworldScene";
+import { createNewGameState, addToParty, nextInstanceId } from "./game/gameState";
+import { getSpecies } from "./data/speciesRegistry";
+import { calculateAllStats, experienceForLevel } from "./battle/statCalculator";
 
-// Full engine lands in a follow-up commit; this placeholder just proves the
-// build/deploy pipeline works end to end and that the ported data loads.
 const app = document.querySelector<HTMLDivElement>("#app")!;
+
 const canvas = document.createElement("canvas");
-canvas.width = 480;
-canvas.height = 320;
+canvas.width = 640;
+canvas.height = 480;
 app.appendChild(canvas);
 
-const ctx = canvas.getContext("2d")!;
-ctx.fillStyle = "#1a1f2b";
-ctx.fillRect(0, 0, canvas.width, canvas.height);
-ctx.fillStyle = "#f2d675";
-ctx.font = "bold 28px sans-serif";
-ctx.textAlign = "center";
-ctx.fillText("Eidolon Hunters", canvas.width / 2, 140);
-ctx.font = "16px sans-serif";
-ctx.fillStyle = "#cfd3e6";
-ctx.fillText(`${SPECIES_DEFINITIONS.length} Eidolon loaded`, canvas.width / 2, 175);
-ctx.fillText("Overworld coming next", canvas.width / 2, 200);
+const toast = document.createElement("div");
+toast.className = "toast";
+app.appendChild(toast);
+let toastTimer: ReturnType<typeof setTimeout> | undefined;
+function showToast(message: string): void {
+  toast.textContent = message;
+  toast.classList.add("visible");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove("visible"), 2800);
+}
+
+const state = createNewGameState();
+
+// Starter grant, mirroring the Roblox version's onboarding Embercub.
+function createStarter() {
+  const species = getSpecies("FLAME_EMBERCUB");
+  const level = 5;
+  return {
+    instanceId: nextInstanceId(),
+    speciesId: species.id,
+    level,
+    experience: experienceForLevel(level),
+    stats: calculateAllStats(species.baseStats, level),
+    currentHP: calculateAllStats(species.baseStats, level).HP,
+    moves: species.levelUpMoves.filter((m) => m.level <= level).slice(-4).map((m) => m.moveId),
+  };
+}
+addToParty(state, createStarter());
+
+const callbacks: OverworldCallbacks = {
+  onWildEncounter: (encounterProfileId) => {
+    showToast(`(Wild battle coming soon - rolled from ${encounterProfileId})`);
+  },
+  onGymChallenge: (cityId) => {
+    showToast(`(Gym challenge at ${cityDisplayName(cityId)} coming soon)`);
+  },
+  onShop: (cityId) => {
+    showToast(`(Shop at ${cityDisplayName(cityId)} coming soon)`);
+  },
+  onHealing: (cityId) => {
+    showToast(`(Healing Center at ${cityDisplayName(cityId)} coming soon)`);
+  },
+  onToast: showToast,
+};
+
+const game = new Game(canvas);
+const overworld = new OverworldScene(state, callbacks);
+
+// Start the player at Myria's town center.
+const myriaTown = overworld.getWorld().towns.get("CITY_MYRIA")!;
+state.playerTileX = myriaTown.tileX;
+state.playerTileY = myriaTown.tileY;
+
+game.setScene(overworld);
+game.start();
+
+showToast("Welcome to Myria! Arrow keys/WASD to move, Space to interact.");

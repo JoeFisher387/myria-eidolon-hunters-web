@@ -1,0 +1,254 @@
+import type { Scene } from "../engine/game";
+import type { InputManager, Direction } from "../engine/input";
+import { Camera } from "../engine/camera";
+import { TILE_SIZE, TERRAIN_COLORS } from "../engine/tilemap";
+import { generateWorld, type GeneratedWorld, type TownInfo } from "./worldMapGenerator";
+import type { GameState } from "./gameState";
+import { badgeCount } from "./gameState";
+import { getEncounterTable } from "../data/encounterTables";
+import { getNode } from "../data/worldGraph";
+
+const STEP_SECONDS = 0.16; // time to slide one tile - classic-handheld-ish pace
+const ENCOUNTER_CHANCE_PER_STEP = 0.12;
+
+export interface OverworldCallbacks {
+  onWildEncounter: (encounterProfileId: string, fallbackNodeId: string) => void;
+  onGymChallenge: (cityId: string) => void;
+  onShop: (cityId: string) => void;
+  onHealing: (cityId: string) => void;
+  onToast: (message: string) => void;
+}
+
+interface FacingGlyph {
+  Up: string;
+  Down: string;
+  Left: string;
+  Right: string;
+}
+
+const FACING_GLYPH: FacingGlyph = { Up: "^", Down: "v", Left: "<", Right: ">" };
+
+export class OverworldScene implements Scene {
+  private world: GeneratedWorld;
+  private camera = new Camera();
+  private state: GameState;
+  private callbacks: OverworldCallbacks;
+
+  // Smooth tile-to-tile slide animation state.
+  private animating = false;
+  private animFrom = { x: 0, y: 0 };
+  private animTo = { x: 0, y: 0 };
+  private animElapsed = 0;
+  private pixelX: number;
+  private pixelY: number;
+
+  constructor(state: GameState, callbacks: OverworldCallbacks) {
+    this.world = generateWorld();
+    this.state = state;
+    this.callbacks = callbacks;
+    this.pixelX = (state.playerTileX + 0.5) * TILE_SIZE;
+    this.pixelY = (state.playerTileY + 0.5) * TILE_SIZE;
+  }
+
+  onEnter(): void {
+    this.pixelX = (this.state.playerTileX + 0.5) * TILE_SIZE;
+    this.pixelY = (this.state.playerTileY + 0.5) * TILE_SIZE;
+  }
+
+  getWorld(): GeneratedWorld {
+    return this.world;
+  }
+
+  update(dt: number, input: InputManager): void {
+    if (this.animating) {
+      this.animElapsed += dt;
+      const t = Math.min(1, this.animElapsed / STEP_SECONDS);
+      this.pixelX = lerp(this.animFrom.x, this.animTo.x, t) * TILE_SIZE + TILE_SIZE / 2;
+      this.pixelY = lerp(this.animFrom.y, this.animTo.y, t) * TILE_SIZE + TILE_SIZE / 2;
+      if (t >= 1) {
+        this.animating = false;
+        this.onArriveAtTile();
+      }
+      this.camera.centerOn(this.pixelX, this.pixelY);
+      return;
+    }
+
+    const dir = input.getDirection();
+    if (dir) {
+      this.state.facing = dir;
+      this.tryStep(dir);
+    }
+
+    if (input.isConfirmPressed()) {
+      this.tryInteract();
+    }
+
+    this.camera.centerOn(this.pixelX, this.pixelY);
+  }
+
+  private tryStep(dir: Direction): void {
+    const [dx, dy] = directionDelta(dir);
+    const toX = this.state.playerTileX + dx;
+    const toY = this.state.playerTileY + dy;
+
+    if (!this.world.tilemap.isWalkable(toX, toY)) return;
+
+    const tile = this.world.tilemap.get(toX, toY)!;
+    if (tile.edgeId) {
+      const route = this.world.routesByEdgeId.get(tile.edgeId);
+      if (route?.requiredBadgeCount !== undefined && badgeCount(this.state) < route.requiredBadgeCount) {
+        this.callbacks.onToast(`The road is sealed - you need ${route.requiredBadgeCount} badge(s) to continue.`);
+        return;
+      }
+    }
+
+    this.animating = true;
+    this.animElapsed = 0;
+    this.animFrom = { x: this.state.playerTileX, y: this.state.playerTileY };
+    this.animTo = { x: toX, y: toY };
+    this.state.playerTileX = toX;
+    this.state.playerTileY = toY;
+  }
+
+  private onArriveAtTile(): void {
+    const tile = this.world.tilemap.get(this.state.playerTileX, this.state.playerTileY);
+    if (!tile) return;
+
+    for (const town of this.world.towns.values()) {
+      if (town.tileX === this.state.playerTileX && town.tileY === this.state.playerTileY) {
+        this.state.currentCityId = town.cityId;
+      }
+    }
+
+    if (tile.terrain === "Route" && tile.edgeId) {
+      const route = this.world.routesByEdgeId.get(tile.edgeId);
+      if (route?.encounterProfileId && Math.random() < ENCOUNTER_CHANCE_PER_STEP) {
+        const table = getEncounterTable(route.encounterProfileId);
+        if (table) {
+          this.callbacks.onWildEncounter(route.encounterProfileId, route.fromCityId);
+        }
+      }
+    }
+  }
+
+  private tryInteract(): void {
+    const [dx, dy] = directionDelta(this.state.facing);
+    const facingX = this.state.playerTileX + dx;
+    const facingY = this.state.playerTileY + dy;
+
+    for (const town of this.world.towns.values()) {
+      if (isAt(town.gymTile, facingX, facingY) || isAt(town.gymTile, this.state.playerTileX, this.state.playerTileY)) {
+        this.callbacks.onGymChallenge(town.cityId);
+        return;
+      }
+      if (isAt(town.shopTile, facingX, facingY)) {
+        this.callbacks.onShop(town.cityId);
+        return;
+      }
+      if (isAt(town.healingTile, facingX, facingY)) {
+        this.callbacks.onHealing(town.cityId);
+        return;
+      }
+    }
+  }
+
+  render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    ctx.fillStyle = TERRAIN_COLORS.Void;
+    ctx.fillRect(0, 0, width, height);
+
+    const topLeft = this.camera.topLeft(width, height);
+    const startTileX = Math.floor(topLeft.x / TILE_SIZE) - 1;
+    const startTileY = Math.floor(topLeft.y / TILE_SIZE) - 1;
+    const tilesAcross = Math.ceil(width / TILE_SIZE) + 2;
+    const tilesDown = Math.ceil(height / TILE_SIZE) + 2;
+
+    for (let ty = startTileY; ty < startTileY + tilesDown; ty++) {
+      for (let tx = startTileX; tx < startTileX + tilesAcross; tx++) {
+        const tile = this.world.tilemap.get(tx, ty);
+        const terrain = tile?.terrain ?? "Void";
+        ctx.fillStyle = TERRAIN_COLORS[terrain];
+        const screenX = Math.round(tx * TILE_SIZE - topLeft.x);
+        const screenY = Math.round(ty * TILE_SIZE - topLeft.y);
+        ctx.fillRect(screenX, screenY, TILE_SIZE, TILE_SIZE);
+      }
+    }
+
+    this.renderBuildings(ctx, topLeft);
+    this.renderPlayer(ctx, width, height);
+  }
+
+  private renderBuildings(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }): void {
+    for (const town of this.world.towns.values()) {
+      this.renderBuildingMarker(ctx, topLeft, town.gymTile, "#c9a338", "G");
+      this.renderBuildingMarker(ctx, topLeft, town.shopTile, "#8a5a2b", "$");
+      this.renderBuildingMarker(ctx, topLeft, town.healingTile, "#d05a7a", "+");
+      this.renderLabel(ctx, topLeft, town);
+    }
+  }
+
+  private renderBuildingMarker(
+    ctx: CanvasRenderingContext2D,
+    topLeft: { x: number; y: number },
+    tile: { x: number; y: number },
+    color: string,
+    glyph: string,
+  ): void {
+    const screenX = Math.round(tile.x * TILE_SIZE - topLeft.x);
+    const screenY = Math.round(tile.y * TILE_SIZE - topLeft.y);
+    ctx.fillStyle = color;
+    ctx.fillRect(screenX + 2, screenY + 2, TILE_SIZE - 4, TILE_SIZE - 4);
+    ctx.fillStyle = "#1a1a1a";
+    ctx.font = "bold 16px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(glyph, screenX + TILE_SIZE / 2, screenY + TILE_SIZE / 2 + 1);
+  }
+
+  private renderLabel(ctx: CanvasRenderingContext2D, topLeft: { x: number; y: number }, town: TownInfo): void {
+    const screenX = Math.round(town.tileX * TILE_SIZE - topLeft.x);
+    const screenY = Math.round(town.tileY * TILE_SIZE - topLeft.y) - TILE_SIZE * 2.5;
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 12px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(town.displayName, screenX + TILE_SIZE / 2, screenY);
+  }
+
+  private renderPlayer(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const screenX = width / 2;
+    const screenY = height / 2;
+    ctx.fillStyle = "#e3463c";
+    ctx.beginPath();
+    ctx.arc(screenX, screenY, TILE_SIZE / 2 - 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#1a1a1a";
+    ctx.font = "bold 14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(FACING_GLYPH[this.state.facing], screenX, screenY + 1);
+  }
+}
+
+function directionDelta(dir: Direction): [number, number] {
+  switch (dir) {
+    case "Up":
+      return [0, -1];
+    case "Down":
+      return [0, 1];
+    case "Left":
+      return [-1, 0];
+    case "Right":
+      return [1, 0];
+  }
+}
+
+function isAt(a: { x: number; y: number }, x: number, y: number): boolean {
+  return a.x === x && a.y === y;
+}
+
+function lerp(a: number, b: number, t: number): number {
+  return a + (b - a) * t;
+}
+
+export function cityDisplayName(cityId: string): string {
+  return getNode(cityId)?.displayName ?? cityId;
+}
