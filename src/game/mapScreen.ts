@@ -1,14 +1,15 @@
-/** A stylized world-overview screen: every town, the routes between them, where the player
- * currently stands, and which Gym badges have been earned - a classic handheld "Town Map" item,
- * not a literal re-render of the tile art. */
+/** A zoomed-out "Town Map" overview, Pokémon-style: the actual world terrain shrunk down to a
+ * handful of pixels per tile (so the route corridors connecting towns are visibly there, not just
+ * implied), with town markers, the player's live position, and earned badges overlaid on top. */
 
 import type { GeneratedWorld } from "./worldMapGenerator";
 import type { GameState } from "./gameState";
 import { CITIES } from "../data/worldGraph";
+import { TERRAIN_COLORS } from "../engine/tilemap";
 
 const VIEW_W = 400;
 const VIEW_H = 280;
-const PAD = 36;
+const MAX_TILE_PX = 3;
 
 export class MapScreen {
   private world: GeneratedWorld;
@@ -58,44 +59,45 @@ export class MapScreen {
 
     const body = document.createElement("div");
     body.className = "menu-body map-body";
-    body.appendChild(this.buildSvg());
+    body.appendChild(this.buildMap());
     this.root.appendChild(body);
   }
 
-  private buildSvg(): SVGSVGElement {
-    const towns = [...this.world.towns.values()];
-    const minX = Math.min(...towns.map((t) => t.tileX));
-    const maxX = Math.max(...towns.map((t) => t.tileX));
-    const minY = Math.min(...towns.map((t) => t.tileY));
-    const maxY = Math.max(...towns.map((t) => t.tileY));
-    const spanX = Math.max(1, maxX - minX);
-    const spanY = Math.max(1, maxY - minY);
+  /** A terrain canvas (every tile shrunk to a few px, so route corridors read as actual paths
+   * through the grass) with an SVG overlay in the same tile-space for town/player markers. */
+  private buildMap(): HTMLDivElement {
+    const tilemap = this.world.tilemap;
+    const scale = Math.max(1, Math.min(MAX_TILE_PX, Math.floor(Math.min(VIEW_W / tilemap.width, VIEW_H / tilemap.height))));
+    const pxW = tilemap.width * scale;
+    const pxH = tilemap.height * scale;
 
-    const toScreen = (tx: number, ty: number): { x: number; y: number } => ({
-      x: PAD + ((tx - minX) / spanX) * (VIEW_W - PAD * 2),
-      y: PAD + ((ty - minY) / spanY) * (VIEW_H - PAD * 2),
-    });
+    const wrap = document.createElement("div");
+    wrap.className = "map-canvas-wrap";
+
+    const canvas = document.createElement("canvas");
+    canvas.width = pxW;
+    canvas.height = pxH;
+    canvas.className = "map-canvas";
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = TERRAIN_COLORS.Void;
+    ctx.fillRect(0, 0, pxW, pxH);
+    for (let y = 0; y < tilemap.height; y++) {
+      for (let x = 0; x < tilemap.width; x++) {
+        const tile = tilemap.get(x, y);
+        if (!tile || tile.terrain === "Void") continue;
+        ctx.fillStyle = TERRAIN_COLORS[tile.terrain];
+        ctx.fillRect(x * scale, y * scale, scale, scale);
+      }
+    }
+    wrap.appendChild(canvas);
+
+    const toScreen = (tx: number, ty: number): { x: number; y: number } => ({ x: tx * scale + scale / 2, y: ty * scale + scale / 2 });
 
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    svg.setAttribute("viewBox", `0 0 ${VIEW_W} ${VIEW_H}`);
+    svg.setAttribute("viewBox", `0 0 ${pxW} ${pxH}`);
     svg.setAttribute("class", "map-svg");
 
-    for (const route of this.world.routesByEdgeId.values()) {
-      const from = this.world.towns.get(route.fromCityId);
-      const to = this.world.towns.get(route.toCityId);
-      if (!from || !to) continue;
-      const a = toScreen(from.tileX, from.tileY);
-      const b = toScreen(to.tileX, to.tileY);
-      const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
-      line.setAttribute("x1", `${a.x}`);
-      line.setAttribute("y1", `${a.y}`);
-      line.setAttribute("x2", `${b.x}`);
-      line.setAttribute("y2", `${b.y}`);
-      line.setAttribute("class", "map-route");
-      svg.appendChild(line);
-    }
-
-    for (const town of towns) {
+    for (const town of this.world.towns.values()) {
       const pos = toScreen(town.tileX, town.tileY);
       const isHere = town.cityId === this.state.currentCityId;
       const badgeId = CITIES.find((c) => c.id === town.cityId)?.badgeId;
@@ -125,6 +127,15 @@ export class MapScreen {
       svg.appendChild(label);
     }
 
-    return svg;
+    const playerPos = toScreen(this.state.playerTileX, this.state.playerTileY);
+    const player = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+    player.setAttribute("cx", `${playerPos.x}`);
+    player.setAttribute("cy", `${playerPos.y}`);
+    player.setAttribute("r", "3.5");
+    player.setAttribute("class", "map-player");
+    svg.appendChild(player);
+
+    wrap.appendChild(svg);
+    return wrap;
   }
 }

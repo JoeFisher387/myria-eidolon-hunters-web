@@ -6,6 +6,7 @@ import { InventoryMenu } from "./game/inventoryMenu";
 import { ShopMenu } from "./game/shopMenu";
 import { HealingMenu } from "./game/healingMenu";
 import { MainMenu } from "./game/mainMenu";
+import { StarterSelectScreen } from "./game/starterSelectScreen";
 import { PauseMenu } from "./game/pauseMenu";
 import { MapScreen } from "./game/mapScreen";
 import { SettingsMenu } from "./game/settingsMenu";
@@ -44,9 +45,9 @@ resizeCanvas();
 window.addEventListener("resize", resizeCanvas);
 window.addEventListener("orientationchange", resizeCanvas);
 
-function startGame(state: GameState, isNewGame: boolean): void {
+function startGame(state: GameState, isNewGame: boolean, starterSpeciesId?: string): void {
   if (isNewGame) {
-    addToParty(state, createInstance("FLAME_EMBERCUB", 5)); // Starter grant, mirroring the Roblox onboarding Embercub.
+    addToParty(state, createInstance(starterSpeciesId ?? "FLAME_EMBERCUB", 5));
   }
 
   const game = new Game(canvas);
@@ -90,6 +91,18 @@ function startGame(state: GameState, isNewGame: boolean): void {
     updateInputLock();
   }
   toast.addEventListener("click", dismissToast);
+  // Keyboard-only play has no D-pad to tap through, so any key also dismisses it - captured ahead
+  // of InputManager's own (bubble-phase) listener so the dismiss key isn't also read as a move/interact.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (!toastVisible) return;
+      e.preventDefault();
+      e.stopPropagation();
+      dismissToast();
+    },
+    true,
+  );
 
   const inventoryMenu = new InventoryMenu(state, gameContainer, onMenuVisibilityChange);
   const shopMenu = new ShopMenu(state, gameContainer, onMenuVisibilityChange);
@@ -300,6 +313,7 @@ new MainMenu(gameContainer, hasSave(), {
   onContinue: () => startGame(loadGame() ?? createNewGameState(), false),
   onNewGame: () => {
     clearSave();
-    startGame(createNewGameState(), true);
+    const state = createNewGameState();
+    new StarterSelectScreen(gameContainer, (starterSpeciesId) => startGame(state, true, starterSpeciesId));
   },
 });

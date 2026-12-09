@@ -218,8 +218,11 @@ export class BattleScene implements Scene {
     const switchBtn = this.button("Switch", "action-button switch", () => this.openSwitchPicker(false));
     this.actionsEl.appendChild(switchBtn);
 
-    const fleeBtn = this.button("Flee", "action-button flee", () => this.handleAction(() => this.session.flee()));
-    this.actionsEl.appendChild(fleeBtn);
+    // No running from a Trainer/Gym battle - matches the Capture restriction just above.
+    if (this.session.opponentKind !== "Trainer") {
+      const fleeBtn = this.button("Flee", "action-button flee", () => this.handleAction(() => this.session.flee()));
+      this.actionsEl.appendChild(fleeBtn);
+    }
   }
 
   private openSwitchPicker(forced: boolean): void {
@@ -248,7 +251,8 @@ export class BattleScene implements Scene {
         this.refreshFocusables();
       });
       this.pickerEl.appendChild(cancel);
-    } else {
+    } else if (this.session.opponentKind !== "Trainer") {
+      // A forced switch mid-Trainer-battle has no escape hatch - you must send someone out.
       const fleeInstead = this.button("Flee instead", "picker-row cancel", () => {
         this.pickerEl.classList.add("hidden");
         this.handleAction(() => this.session.flee());

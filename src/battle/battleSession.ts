@@ -225,6 +225,7 @@ export class BattleSession {
   }
 
   flee(): BattleActionResult {
+    if (this.opponentKind === "Trainer") return { log: ["You can't run from a Trainer battle!"], outcome: null };
     this.status = "Ended";
     return { log: ["You fled the battle."], outcome: "Fled" };
   }
