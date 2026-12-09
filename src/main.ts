@@ -3,6 +3,8 @@ import { Game } from "./engine/game";
 import { OverworldScene, type OverworldCallbacks, cityDisplayName } from "./game/overworldScene";
 import { BattleScene, type BattleResult } from "./game/battleScene";
 import { InventoryMenu } from "./game/inventoryMenu";
+import { ShopMenu } from "./game/shopMenu";
+import { HealingMenu } from "./game/healingMenu";
 import { createNewGameState, addToParty, firstLivingPartyIndex } from "./game/gameState";
 import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
 import { createInstance } from "./battle/progression";
@@ -52,7 +54,14 @@ if (!hadSave) {
 }
 
 const game = new Game(canvas);
-const inventoryMenu = new InventoryMenu(state, gameContainer);
+let anyMenuOpen = false;
+function onMenuVisibilityChange(visible: boolean): void {
+  anyMenuOpen = visible;
+  overworld.setInputLocked(visible);
+}
+const inventoryMenu = new InventoryMenu(state, gameContainer, onMenuVisibilityChange);
+const shopMenu = new ShopMenu(state, gameContainer, onMenuVisibilityChange);
+const healingMenu = new HealingMenu(state, gameContainer, onMenuVisibilityChange);
 let inBattle = false;
 
 function returnToOverworld(): void {
@@ -109,10 +118,10 @@ const callbacks: OverworldCallbacks = {
     game.setScene(battle);
   },
   onShop: (cityId) => {
-    showToast(`(Shop at ${cityDisplayName(cityId)} coming soon)`);
+    shopMenu.open(cityId);
   },
   onHealing: (cityId) => {
-    showToast(`(Healing Center at ${cityDisplayName(cityId)} coming soon)`);
+    healingMenu.open(cityDisplayName(cityId));
   },
   onToast: showToast,
 };
@@ -129,7 +138,7 @@ if (!hadSave) {
 game.setScene(overworld);
 game.start();
 game.input.onPress((key) => {
-  if ((key === "i" || key === "I") && !inBattle) {
+  if ((key === "i" || key === "I") && !inBattle && (inventoryMenu.isOpen() || !anyMenuOpen)) {
     inventoryMenu.toggle();
   }
 });

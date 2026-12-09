@@ -59,7 +59,19 @@ export class OverworldScene implements Scene {
     return this.world;
   }
 
+  private inputLocked = false;
+
+  /** Movement/interact are suspended while a DOM menu overlay (Backpack/Shop/Healing) is open. */
+  setInputLocked(locked: boolean): void {
+    this.inputLocked = locked;
+  }
+
   update(dt: number, input: InputManager): void {
+    if (this.inputLocked) {
+      this.camera.centerOn(this.pixelX, this.pixelY);
+      return;
+    }
+
     if (this.animating) {
       this.animElapsed += dt;
       const t = Math.min(1, this.animElapsed / STEP_SECONDS);
@@ -136,16 +148,22 @@ export class OverworldScene implements Scene {
     const facingX = this.state.playerTileX + dx;
     const facingY = this.state.playerTileY + dy;
 
+    // A building triggers whether the player is standing on its tile or
+    // facing it from next door - the player can land exactly on a 1-tile
+    // marker (e.g. after walking straight toward it), not just beside it.
+    const isAtBuilding = (tile: { x: number; y: number }): boolean =>
+      isAt(tile, facingX, facingY) || isAt(tile, this.state.playerTileX, this.state.playerTileY);
+
     for (const town of this.world.towns.values()) {
-      if (isAt(town.gymTile, facingX, facingY) || isAt(town.gymTile, this.state.playerTileX, this.state.playerTileY)) {
+      if (isAtBuilding(town.gymTile)) {
         this.callbacks.onGymChallenge(town.cityId);
         return;
       }
-      if (isAt(town.shopTile, facingX, facingY)) {
+      if (isAtBuilding(town.shopTile)) {
         this.callbacks.onShop(town.cityId);
         return;
       }
-      if (isAt(town.healingTile, facingX, facingY)) {
+      if (isAtBuilding(town.healingTile)) {
         this.callbacks.onHealing(town.cityId);
         return;
       }

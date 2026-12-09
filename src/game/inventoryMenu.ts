@@ -15,9 +15,11 @@ export class InventoryMenu {
   private state: GameState;
   private root: HTMLDivElement;
   private visible = false;
+  private onVisibilityChange?: (visible: boolean) => void;
 
-  constructor(state: GameState, container: HTMLElement) {
+  constructor(state: GameState, container: HTMLElement, onVisibilityChange?: (visible: boolean) => void) {
     this.state = state;
+    this.onVisibilityChange = onVisibilityChange;
     this.root = document.createElement("div");
     this.root.className = "inventory-menu hidden";
     container.appendChild(this.root);
@@ -36,11 +38,13 @@ export class InventoryMenu {
     this.visible = true;
     this.root.classList.remove("hidden");
     this.render();
+    this.onVisibilityChange?.(true);
   }
 
   close(): void {
     this.visible = false;
     this.root.classList.add("hidden");
+    this.onVisibilityChange?.(false);
   }
 
   private render(): void {

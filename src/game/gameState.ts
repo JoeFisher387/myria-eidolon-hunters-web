@@ -77,3 +77,17 @@ export function consumeItem(state: GameState, itemId: string, quantity: number):
   state.inventory.set(itemId, current - quantity);
   return true;
 }
+
+export function spendCrowns(state: GameState, amount: number): boolean {
+  if (state.crowns < amount) return false;
+  state.crowns -= amount;
+  return true;
+}
+
+/** Fully heals every Eidolon in the party (not just the active one) and clears status - GDD 14.6's free-healing option. */
+export function healParty(state: GameState): void {
+  for (const p of state.party) {
+    p.currentHP = p.stats.HP;
+    p.statusEffect = undefined;
+  }
+}
