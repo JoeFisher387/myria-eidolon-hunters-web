@@ -1,5 +1,5 @@
 import type { Scene } from "../engine/game";
-import type { InputManager } from "../engine/input";
+import type { InputManager, Direction } from "../engine/input";
 import type { EidolonInstance } from "../data/types";
 import { BattleSession, type BattleActionResult, type BattleOutcome } from "../battle/battleSession";
 import { getSpecies } from "../data/speciesRegistry";
@@ -28,6 +28,15 @@ export class BattleScene implements Scene {
   private pickerEl: HTMLDivElement;
   private onEnd: (result: BattleResult) => void;
   private ended = false;
+
+  // Arrow-key navigation over whichever buttons are currently on screen (mouse/tap keeps working
+  // unchanged - this just calls the same button's own click handler).
+  private focusables: HTMLButtonElement[] = [];
+  private focusIndex = 0;
+  private prevDir: Direction | null = null;
+  private prevConfirm = false;
+  private prevCancel = false;
+  private inputPrimed = false;
 
   constructor(state: GameState, session: BattleSession, container: HTMLElement, onEnd: (result: BattleResult) => void) {
     this.state = state;
@@ -58,6 +67,7 @@ export class BattleScene implements Scene {
     this.renderLog(["A wild Eidolon appeared!"]);
     this.renderActions();
     this.renderMoveGrid();
+    this.refreshFocusables();
   }
 
   onEnter(): void {
@@ -68,8 +78,61 @@ export class BattleScene implements Scene {
     this.root.remove();
   }
 
-  update(_dt: number, _input: InputManager): void {
-    // Purely event-driven (DOM button clicks); nothing to poll per frame.
+  update(_dt: number, input: InputManager): void {
+    if (!this.inputPrimed) {
+      // The same keypress that opened this battle (e.g. Space to challenge a Gym) is often still
+      // physically held on this first frame - seed from it instead of reading it as a fresh
+      // confirm/cancel/move, or the battle would auto-submit a move before the player chooses one.
+      this.prevDir = input.getDirection();
+      this.prevConfirm = input.isConfirmPressed();
+      this.prevCancel = input.isCancelPressed();
+      this.inputPrimed = true;
+      return;
+    }
+
+    const dir = input.getDirection();
+    if (dir && dir !== this.prevDir) {
+      this.moveFocus(dir === "Right" || dir === "Down" ? 1 : -1);
+    }
+    this.prevDir = dir;
+
+    const confirming = input.isConfirmPressed();
+    if (confirming && !this.prevConfirm) this.focusables[this.focusIndex]?.click();
+    this.prevConfirm = confirming;
+
+    const canceling = input.isCancelPressed();
+    if (canceling && !this.prevCancel) this.pickerEl.querySelector<HTMLButtonElement>(".picker-row.cancel")?.click();
+    this.prevCancel = canceling;
+  }
+
+  private moveFocus(delta: number): void {
+    if (this.focusables.length === 0) return;
+    this.focusIndex = (this.focusIndex + delta + this.focusables.length) % this.focusables.length;
+    this.applyFocusHighlight();
+  }
+
+  /** Rebuilds the focusable list from whatever's currently on screen (the switch picker when it's
+   * open, otherwise the move grid + action row) and re-applies the highlight. Call after any
+   * render that adds/removes/hides buttons. */
+  private refreshFocusables(): void {
+    // Clear every button's highlight first - the move/action buttons and the picker's rows are
+    // separate groups that render independently, so a stale ring can otherwise survive on a
+    // button in the group that's no longer the active one (e.g. "Switch" behind the open picker).
+    for (const el of [this.moveGridEl, this.actionsEl, this.pickerEl]) {
+      el.querySelectorAll("button").forEach((btn) => btn.classList.remove("kb-focused"));
+    }
+
+    const pickerVisible = !this.pickerEl.classList.contains("hidden");
+    const source = pickerVisible
+      ? [this.pickerEl]
+      : [this.moveGridEl, this.actionsEl];
+    this.focusables = source.flatMap((el) => Array.from(el.querySelectorAll<HTMLButtonElement>("button"))).filter((btn) => !btn.disabled);
+    this.focusIndex = Math.min(this.focusIndex, Math.max(0, this.focusables.length - 1));
+    this.applyFocusHighlight();
+  }
+
+  private applyFocusHighlight(): void {
+    this.focusables.forEach((btn, i) => btn.classList.toggle("kb-focused", i === this.focusIndex));
   }
 
   render(ctx: CanvasRenderingContext2D, width: number, height: number): void {
@@ -179,7 +242,10 @@ export class BattleScene implements Scene {
     });
 
     if (!forced) {
-      const cancel = this.button("Cancel", "picker-row cancel", () => this.pickerEl.classList.add("hidden"));
+      const cancel = this.button("Cancel", "picker-row cancel", () => {
+        this.pickerEl.classList.add("hidden");
+        this.refreshFocusables();
+      });
       this.pickerEl.appendChild(cancel);
     } else {
       const fleeInstead = this.button("Flee instead", "picker-row cancel", () => {
@@ -188,6 +254,7 @@ export class BattleScene implements Scene {
       });
       this.pickerEl.appendChild(fleeInstead);
     }
+    this.refreshFocusables();
   }
 
   private handleCapture(itemId: string): void {
@@ -213,6 +280,7 @@ export class BattleScene implements Scene {
     } else {
       this.renderActions();
       this.renderMoveGrid();
+      this.refreshFocusables();
     }
   }
 
@@ -221,6 +289,7 @@ export class BattleScene implements Scene {
     this.renderLog(result.log);
     this.renderActions();
     this.renderMoveGrid();
+    this.refreshFocusables();
     if (this.session.status === "Ended" && result.outcome) {
       this.finish({ outcome: result.outcome, evolved: result.evolved });
     }

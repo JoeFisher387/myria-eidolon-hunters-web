@@ -178,18 +178,63 @@ canvas {
   background: #4a2b2b;
 }
 
-.reset-save-button {
+.move-button.kb-focused,
+.action-button.kb-focused,
+.picker-row.kb-focused {
+  outline: 3px solid #f2d675;
+  outline-offset: -3px;
+}
+
+.main-menu {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  background: rgba(40, 20, 20, 0.85);
-  border: 1px solid #a23b3b;
-  color: #f2d6d6;
-  border-radius: 6px;
-  padding: 4px 8px;
-  font-size: 11px;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  background: radial-gradient(ellipse at center, #1c2436 0%, #0b0d14 75%);
+}
+
+.main-menu-title {
+  font-size: 34px;
+  font-weight: bold;
+  color: #f2d675;
+  text-shadow: 0 2px 0 #000;
+}
+
+.main-menu-subtitle {
+  font-size: 15px;
+  color: #b9c2d6;
+  margin-bottom: 28px;
+}
+
+.main-menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 220px;
+}
+
+.main-menu-button {
+  padding: 12px;
+  font-size: 15px;
+  font-weight: bold;
+  color: #fff;
+  background: #2b2f45;
+  border: 2px solid #555;
+  border-radius: 8px;
   cursor: pointer;
-  z-index: 30;
+}
+
+.main-menu-button:hover {
+  filter: brightness(1.2);
+}
+
+.main-menu-button.primary {
+  background: #4a8f52;
+  border-color: #6fc97a;
 }
 
 .inventory-menu {
