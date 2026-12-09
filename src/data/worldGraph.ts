@@ -60,7 +60,8 @@ function gymNodes(): WorldNode[] {
 export const POINTS_OF_INTEREST: WorldNode[] = [
   { id: "NODE_NEMEAN_CAVE_ENTRANCE", displayName: "Nemean Cave Entrance", nodeType: "DungeonEntrance", x: -60, z: -70, biomeId: "CaveRegion", regionId: "CITY_NEMEA", encounterProfileId: "ENCOUNTER_NEMEAN_CAVE", requiredFlags: ["Item_Lantern_Acquired"] },
   { id: "NODE_HERONS_CROSSING", displayName: "Heron's Crossing", nodeType: "RouteHub", x: -80, z: 220, biomeId: "CoastalPort", regionId: "CITY_DELPHOS", encounterProfileId: "ENCOUNTER_HERONS_CROSSING", requiredFlags: ["Ability_Surf_Unlocked"] },
-  { id: "NODE_MYRIA_SOUTH_TRAIL", displayName: "South Trail", nodeType: "Landmark", x: -420, z: 500, biomeId: "Grassland", regionId: "CITY_MYRIA", encounterProfileId: "ENCOUNTER_MYRIA_SOUTH_TRAIL" },
+  { id: "NODE_MYRIA_SOUTH_TRAIL", displayName: "South Trail", nodeType: "Landmark", x: -420, z: 620, biomeId: "Grassland", regionId: "CITY_MYRIA", encounterProfileId: "ENCOUNTER_MYRIA_SOUTH_TRAIL" },
+  { id: "NODE_SOUTH_REACH", displayName: "The South Reach", nodeType: "OptionalArea", x: -420, z: 820, biomeId: "Grassland", regionId: "CITY_MYRIA", encounterProfileId: "ENCOUNTER_SOUTH_REACH", requiredBadgeCount: 10 },
   { id: "NODE_MT_PYRGOS_CALDERA", displayName: "Mt. Pyrgos Caldera", nodeType: "LegendaryLair", x: 320, z: -160, biomeId: "FireMountain", regionId: "CITY_PYRGOS", encounterProfileId: "ENCOUNTER_PYRGOS_CALDERA" },
   { id: "NODE_OLYMPION_FINAL_ARENA", displayName: "Olympion Final Arena", nodeType: "FinalArena", x: 500, z: 480, biomeId: "FrozenIsland", regionId: "NODE_OLYMPION_FINAL_ARENA", requiredBadgeCount: 8, requiredFlags: ["OlympionPass_Acquired"] },
   { id: "NODE_FOREST_SHRINE", displayName: "Forest Shrine", nodeType: "Shrine", x: -390, z: 180, biomeId: "ForestEdge", regionId: "CITY_AEGOS", encounterProfileId: "ENCOUNTER_FOREST_SHRINE" },
@@ -140,6 +141,19 @@ function branchEdges(): WorldEdge[] {
     });
     index += 1;
   }
+
+  // The South Trail doesn't just dead-end - it keeps going, gated by a mountain/river crossing
+  // that only opens once the whole story is done (all 10 badges), a little postgame payoff for
+  // backtracking all the way to the very first town.
+  edges.push({
+    id: "EDGE_SOUTH_REACH",
+    fromNodeId: "NODE_MYRIA_SOUTH_TRAIL",
+    toNodeId: "NODE_SOUTH_REACH",
+    edgeType: "LandRoute",
+    width: 8,
+    requiredBadgeCount: 10,
+    failureMessageKey: "Gate_SouthReach_NeedAllBadges",
+  });
 
   edges.push({
     id: "EDGE_FINAL_APPROACH",

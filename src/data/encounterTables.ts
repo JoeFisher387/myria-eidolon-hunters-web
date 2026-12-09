@@ -96,6 +96,15 @@ const EXTRA_TABLES: Record<string, EncounterTable> = Object.fromEntries([
     ["TIDE_AQUIBBLE", 35],
     ["TIDE_TORRENTO", 20],
   ]),
+  // Postgame-only (see EDGE_SOUTH_REACH's requiredBadgeCount: 10) - a small payoff for coming all
+  // the way back to the first town after beating the whole story.
+  buildExtraTable("ENCOUNTER_SOUTH_REACH", [48, 55], [
+    ["VALOR_GALLORAX", 35],
+    ["VALOR_BRAVORN", 30],
+    ["VALOR_VALIOK", 10],
+    ["MYTHIC_AETHERION", 5],
+    ["MYTHIC_DRAKORYN", 5],
+  ]),
 ]);
 
 export const ENCOUNTER_TABLES: Record<string, EncounterTable> = { ...Object.fromEntries(ROUTES.map(buildTable)), ...EXTRA_TABLES };

@@ -4,7 +4,7 @@ import type { Direction } from "./input";
 
 export const TILE_SIZE = 48;
 
-export type TerrainTile = "Void" | "Grass" | "Route" | "TownFloor" | "Water" | "Wall" | "Cave" | "Ledge";
+export type TerrainTile = "Void" | "Grass" | "Route" | "TownFloor" | "Water" | "Wall" | "Cave" | "Ledge" | "Mountain";
 
 export interface TileData {
   terrain: TerrainTile;
@@ -52,7 +52,7 @@ export class Tilemap {
     const tile = this.get(x, y);
     if (!tile) return false;
     if (tile.blocked) return false;
-    return tile.terrain !== "Void" && tile.terrain !== "Water" && tile.terrain !== "Wall";
+    return tile.terrain !== "Void" && tile.terrain !== "Water" && tile.terrain !== "Wall" && tile.terrain !== "Mountain";
   }
 }
 
@@ -65,4 +65,5 @@ export const TERRAIN_COLORS: Record<TerrainTile, string> = {
   Wall: "#222222",
   Cave: "#4a4452",
   Ledge: "#6b5a3a",
+  Mountain: "#38402e",
 };

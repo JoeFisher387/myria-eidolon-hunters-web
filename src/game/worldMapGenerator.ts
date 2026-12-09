@@ -12,7 +12,9 @@ import { Tilemap, type TerrainTile } from "../engine/tilemap";
 import { getEncounterTable } from "../data/encounterTables";
 import type { Direction } from "../engine/input";
 
-const SCALE = 1 / 8;
+// A Pokémon-handheld route runs 20-50+ tiles between gates, not the ~10-15 a smaller scale here
+// used to give every edge - this is the single lever that beefs up every route/branch at once.
+const SCALE = 1 / 5;
 export const TOWN_RADIUS = 6;
 /** The walkable grass/cave/water field flanking each route - this is the "where do I grind wild encounters" space. */
 const ROUTE_FIELD_HALF_WIDTH = 5;
@@ -21,6 +23,11 @@ const ROUTE_PATH_HALF_WIDTH = 1;
 /** How far out from the center path a ledge line sits. */
 const LEDGE_OFFSET = 3;
 const MARGIN = 10;
+/** Tiles of Mountain fringe grown out from every walkable area, so the map's edge (and the gap between parallel routes) reads as a mountain/forest wall instead of plain black void. */
+const MOUNTAIN_BORDER_THICKNESS = 4;
+/** One trainer per this many tiles of open route - a long gauntlet should take several fights to clear, not just one. */
+const TILES_PER_TRAINER = 18;
+const MAX_TRAINERS_PER_ROUTE = 4;
 
 export interface TownInfo {
   cityId: string;
@@ -208,6 +215,26 @@ function scatterObstacles(tilemap: Tilemap): void {
   }
 }
 
+/**
+ * Grows a Mountain fringe out of every patch of Void that touches something walkable, a few tiles
+ * thick - so the edge of the explored world (and the gap between two routes that run near each
+ * other) reads as a mountain/forest wall you've hit the limit of, not an abrupt cut to black.
+ */
+function addMountainBorder(tilemap: Tilemap, thickness: number): void {
+  for (let pass = 0; pass < thickness; pass++) {
+    const toConvert: Array<{ x: number; y: number }> = [];
+    for (let y = 0; y < tilemap.height; y++) {
+      for (let x = 0; x < tilemap.width; x++) {
+        const tile = tilemap.get(x, y);
+        if (!tile || tile.terrain !== "Void") continue;
+        const neighbors = [tilemap.get(x + 1, y), tilemap.get(x - 1, y), tilemap.get(x, y + 1), tilemap.get(x, y - 1)];
+        if (neighbors.some((n) => n && n.terrain !== "Void")) toConvert.push({ x, y });
+      }
+    }
+    for (const { x, y } of toConvert) tilemap.set(x, y, { terrain: "Mountain" });
+  }
+}
+
 /** A branch POI's own name if either endpoint is one, else "A-B Route" for a plain city-to-city edge. */
 function routeDisplayName(fromId: string, toId: string): string {
   const fromNode = getNode(fromId);
@@ -297,17 +324,24 @@ export function generateWorld(): GeneratedWorld {
     const route = routesByEdgeId.get(edge.id)!;
     const table = route.encounterProfileId ? getEncounterTable(route.encounterProfileId) : undefined;
     if (table && safeStart !== -1 && safeEnd - safeStart >= 4) {
+      const span = safeEnd - safeStart;
+      const trainerCount = Math.max(1, Math.min(MAX_TRAINERS_PER_ROUTE, Math.floor(span / TILES_PER_TRAINER)));
       const dominant = [...table.entries].sort((a, b) => b.weight - a.weight).slice(0, 2);
       const level = table.levelRangeDefault[1];
-      const idxA = safeStart + Math.floor((safeEnd - safeStart) * 0.4);
-      const idxB = Math.min(safeEnd, idxA + 3);
-      trainers.push({
-        id: edge.id,
-        displayName: TRAINER_NAMES[trainers.length % TRAINER_NAMES.length],
-        team: dominant.map((e) => ({ speciesId: e.speciesId, level })),
-        patrolA: { x: centers[idxA].cx, y: centers[idxA].cy },
-        patrolB: { x: centers[idxB].cx, y: centers[idxB].cy },
-      });
+      for (let i = 0; i < trainerCount; i++) {
+        const segStart = safeStart + Math.floor((span * i) / trainerCount);
+        const segEnd = safeStart + Math.floor((span * (i + 1)) / trainerCount);
+        const idxA = segStart + Math.floor((segEnd - segStart) * 0.5);
+        const idxB = Math.min(segEnd - 1, idxA + 3);
+        if (idxB <= idxA) continue;
+        trainers.push({
+          id: `${edge.id}_T${i}`,
+          displayName: TRAINER_NAMES[trainers.length % TRAINER_NAMES.length],
+          team: dominant.map((e) => ({ speciesId: e.speciesId, level })),
+          patrolA: { x: centers[idxA].cx, y: centers[idxA].cy },
+          patrolB: { x: centers[idxB].cx, y: centers[idxB].cy },
+        });
+      }
     }
 
     if (safeStart !== -1) {
@@ -339,6 +373,8 @@ export function generateWorld(): GeneratedWorld {
       healingTile: { x: tile.x - 4, y: tile.y + 2 },
     });
   }
+
+  addMountainBorder(tilemap, MOUNTAIN_BORDER_THICKNESS);
 
   return { tilemap, towns, routesByEdgeId, trainers, pickups };
 }
