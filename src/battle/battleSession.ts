@@ -120,7 +120,7 @@ export class BattleSession {
     let evolved: { from: string; to: string } | undefined;
 
     if (this.opponent.currentHP <= 0) {
-      this.accumulatedExp += this.opponent.level * 8;
+      this.accumulatedExp += this.opponent.level * 15;
       this.accumulatedCrowns += this.opponent.level * 5;
 
       if (this.opponentIndex < this.opponentTeam.length - 1) {

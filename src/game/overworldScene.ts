@@ -11,10 +11,11 @@ import { getNode } from "../data/worldGraph";
 import { getTerrainImage, getDoorImage, getDecorImage, type DoorKind } from "../engine/sprites";
 import { drawTrainerSprite, type TrainerPalette } from "../engine/trainerSprite";
 
-const STEP_SECONDS = 0.16; // time to slide one tile - classic-handheld-ish pace
+const STEP_SECONDS = 0.22; // time to slide one tile - classic-handheld-ish pace
 const ENCOUNTER_CHANCE_PER_STEP = 0.12;
 const TRAINER_VISION_RANGE = 4;
-const TRAINER_APPROACH_SECONDS = 0.5;
+/** Seconds per tile while a trainer dashes up to the player - same per-tile pace as ordinary movement, not a fixed-length lunge (which made far-off trainers look like they teleported in). */
+const TRAINER_APPROACH_SECONDS_PER_TILE = STEP_SECONDS;
 const TRAINER_MESSAGE_SECONDS = 1.1;
 const TRAINER_PALETTE: TrainerPalette = { shirt: "#a23b3b", shirtShade: "#7a2b2b" };
 /** Terrain a wild Eidolon can actually be hiding in - the dirt path/town floor/cobble never rolls an encounter. */
@@ -77,6 +78,7 @@ export class OverworldScene implements Scene {
   private activeTrainerEncounter: RuntimeTrainer | null = null;
   private encounterPhase: EncounterPhase | null = null;
   private encounterElapsed = 0;
+  private encounterApproachSeconds = 0;
   private lastAreaLabel: string | undefined;
 
   constructor(state: GameState, callbacks: OverworldCallbacks) {
@@ -330,18 +332,34 @@ export class OverworldScene implements Scene {
     trainer.animTo = { x: trainer.tileX + dx, y: trainer.tileY + dy };
   }
 
-  /** "Eye contact": a trainer facing roughly toward the player, within range, forces a battle. */
+  /**
+   * "Direct eye contact": a trainer only notices the player when standing exactly in the trainer's
+   * own row/column, in the direction the trainer is actually facing - not merely somewhere nearby in
+   * a wide forward cone. Matches the classic handheld convention (a trainer's sight line is a single
+   * straight lane, not a wedge).
+   */
   private checkTrainerVision(): void {
     for (const trainer of this.trainers) {
-      const [fx, fy] = directionDelta(trainer.facing);
       const dx = this.state.playerTileX - trainer.tileX;
       const dy = this.state.playerTileY - trainer.tileY;
-      const dist = Math.hypot(dx, dy);
-      if (dist < 0.5 || dist > TRAINER_VISION_RANGE) continue;
-      const dot = (dx * fx + dy * fy) / dist;
-      if (dot < 0.7) continue; // Outside roughly a 45-degree forward cone.
+      let inSight = false;
+      switch (trainer.facing) {
+        case "Up":
+          inSight = dx === 0 && dy < 0 && dy >= -TRAINER_VISION_RANGE;
+          break;
+        case "Down":
+          inSight = dx === 0 && dy > 0 && dy <= TRAINER_VISION_RANGE;
+          break;
+        case "Left":
+          inSight = dy === 0 && dx < 0 && dx >= -TRAINER_VISION_RANGE;
+          break;
+        case "Right":
+          inSight = dy === 0 && dx > 0 && dx <= TRAINER_VISION_RANGE;
+          break;
+      }
+      if (!inSight) continue;
 
-      this.beginTrainerEncounter(trainer, dx, dy, dist);
+      this.beginTrainerEncounter(trainer, dx, dy, Math.hypot(dx, dy));
       return;
     }
   }
@@ -356,6 +374,7 @@ export class OverworldScene implements Scene {
     this.activeTrainerEncounter = trainer;
     this.encounterPhase = "Approach";
     this.encounterElapsed = 0;
+    this.encounterApproachSeconds = Math.max(TRAINER_APPROACH_SECONDS_PER_TILE, (dist - 1) * TRAINER_APPROACH_SECONDS_PER_TILE);
   }
 
   private updateTrainerEncounter(dt: number): void {
@@ -364,7 +383,7 @@ export class OverworldScene implements Scene {
 
     if (this.encounterPhase === "Approach") {
       this.encounterElapsed += dt;
-      const t = Math.min(1, this.encounterElapsed / TRAINER_APPROACH_SECONDS);
+      const t = Math.min(1, this.encounterElapsed / this.encounterApproachSeconds);
       trainer.pixelX = lerp(trainer.animFrom.x, trainer.animTo.x, t) * TILE_SIZE + TILE_SIZE / 2;
       trainer.pixelY = lerp(trainer.animFrom.y, trainer.animTo.y, t) * TILE_SIZE + TILE_SIZE / 2;
       if (t >= 1) {
