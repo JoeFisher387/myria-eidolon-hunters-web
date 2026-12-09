@@ -6,6 +6,9 @@ import { InventoryMenu } from "./game/inventoryMenu";
 import { ShopMenu } from "./game/shopMenu";
 import { HealingMenu } from "./game/healingMenu";
 import { MainMenu } from "./game/mainMenu";
+import { PauseMenu } from "./game/pauseMenu";
+import { MapScreen } from "./game/mapScreen";
+import { SettingsMenu } from "./game/settingsMenu";
 import { createNewGameState, addToParty, firstLivingPartyIndex, type GameState } from "./game/gameState";
 import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
 import { createInstance } from "./battle/progression";
@@ -57,6 +60,7 @@ function startGame(state: GameState, isNewGame: boolean): void {
 
   function returnToOverworld(): void {
     inBattle = false;
+    menuIconButton.classList.remove("hidden");
     game.setScene(overworld);
     saveGame(state);
   }
@@ -91,6 +95,7 @@ function startGame(state: GameState, isNewGame: boolean): void {
       }
       state.seenSpecies.add(wild.speciesId);
       inBattle = true;
+      menuIconButton.classList.add("hidden");
       const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
       const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
       game.setScene(battle);
@@ -104,6 +109,7 @@ function startGame(state: GameState, isNewGame: boolean): void {
         return;
       }
       inBattle = true;
+      menuIconButton.classList.add("hidden");
       const badgeId = session.rewards?.badgeId;
       const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, badgeId));
       game.setScene(battle);
@@ -133,11 +139,51 @@ function startGame(state: GameState, isNewGame: boolean): void {
     state.playerTileY = home.tileY;
   }
 
+  const mapScreen = new MapScreen(world, state, gameContainer, onMenuVisibilityChange);
+  const settingsMenu = new SettingsMenu(gameContainer, onMenuVisibilityChange, {
+    onSaveNow: () => saveGame(state),
+    onEraseSave: () => {
+      clearSave();
+      location.reload();
+    },
+  });
+  const pauseMenu = new PauseMenu(gameContainer, onMenuVisibilityChange, {
+    onOpenInventory: () => inventoryMenu.open(),
+    onOpenMap: () => mapScreen.open(),
+    onOpenSettings: () => settingsMenu.open(),
+    onQuit: () => {
+      saveGame(state);
+      location.reload();
+    },
+  });
+
+  // Escape (desktop) and this icon (mobile, no Escape key) both open the same pause menu -
+  // or, if a submenu is already open, step back out of it one level at a time.
+  function toggleGameMenu(): void {
+    if (inBattle) return;
+    if (mapScreen.isOpen()) mapScreen.close();
+    else if (settingsMenu.isOpen()) settingsMenu.close();
+    else if (inventoryMenu.isOpen()) inventoryMenu.close();
+    else if (shopMenu.isOpen()) shopMenu.close();
+    else if (healingMenu.isOpen()) healingMenu.close();
+    else pauseMenu.toggle();
+  }
+
+  const menuIconButton = document.createElement("button");
+  menuIconButton.className = "menu-icon-button";
+  menuIconButton.textContent = "☰";
+  menuIconButton.title = "Menu";
+  menuIconButton.onclick = () => toggleGameMenu();
+  gameContainer.appendChild(menuIconButton);
+
   game.setScene(overworld);
   game.start();
   game.input.onPress((key) => {
     if ((key === "i" || key === "I") && !inBattle && (inventoryMenu.isOpen() || !anyMenuOpen)) {
       inventoryMenu.toggle();
+    }
+    if (key === "Escape") {
+      toggleGameMenu();
     }
   });
 

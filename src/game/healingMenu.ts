@@ -8,6 +8,7 @@ export class HealingMenu {
   private state: GameState;
   private root: HTMLDivElement;
   private onVisibilityChange?: (visible: boolean) => void;
+  private visible = false;
 
   constructor(state: GameState, container: HTMLElement, onVisibilityChange?: (visible: boolean) => void) {
     this.state = state;
@@ -17,12 +18,18 @@ export class HealingMenu {
     container.appendChild(this.root);
   }
 
+  isOpen(): boolean {
+    return this.visible;
+  }
+
   open(displayName: string): void {
+    this.visible = true;
     this.render(displayName, "");
     this.onVisibilityChange?.(true);
   }
 
   close(): void {
+    this.visible = false;
     this.root.classList.add("hidden");
     this.onVisibilityChange?.(false);
   }

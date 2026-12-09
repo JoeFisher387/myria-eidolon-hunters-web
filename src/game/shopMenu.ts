@@ -9,6 +9,7 @@ export class ShopMenu {
   private state: GameState;
   private root: HTMLDivElement;
   private onVisibilityChange?: (visible: boolean) => void;
+  private visible = false;
 
   constructor(state: GameState, container: HTMLElement, onVisibilityChange?: (visible: boolean) => void) {
     this.state = state;
@@ -18,9 +19,14 @@ export class ShopMenu {
     container.appendChild(this.root);
   }
 
+  isOpen(): boolean {
+    return this.visible;
+  }
+
   open(cityId: string): void {
     const shop = getShop(cityId);
     if (!shop) return;
+    this.visible = true;
     this.onVisibilityChange?.(true);
     if (badgeCount(this.state) < shop.minimumBadgeCount) {
       this.renderLocked(shop.displayName, shop.minimumBadgeCount);
@@ -30,6 +36,7 @@ export class ShopMenu {
   }
 
   close(): void {
+    this.visible = false;
     this.root.classList.add("hidden");
     this.onVisibilityChange?.(false);
   }

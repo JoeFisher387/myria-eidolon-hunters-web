@@ -342,3 +342,121 @@ canvas {
   font-weight: bold;
 }
 
+.menu-icon-button {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 15;
+  width: 38px;
+  height: 38px;
+  border-radius: 8px;
+  background: rgba(20, 15, 10, 0.8);
+  border: 2px solid #f2d675;
+  color: #f2d675;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.menu-icon-button.hidden {
+  display: none;
+}
+
+.pause-menu {
+  position: absolute;
+  left: 20%;
+  right: 20%;
+  top: 18%;
+  background: rgba(15, 12, 18, 0.97);
+  border: 2px solid #f2d675;
+  border-radius: 10px;
+  padding: 14px;
+  z-index: 30;
+}
+
+.pause-menu.hidden {
+  display: none;
+}
+
+.pause-menu-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pause-menu-button {
+  padding: 10px;
+  font-size: 14px;
+  font-weight: bold;
+  color: #fff;
+  background: #2b2f45;
+  border: 2px solid #555;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.pause-menu-button:hover {
+  filter: brightness(1.2);
+}
+
+.pause-menu-button.primary {
+  background: #4a8f52;
+  border-color: #6fc97a;
+}
+
+.pause-menu-button.quit {
+  background: #a23b3b;
+  border-color: #c96f6f;
+}
+
+.map-body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.map-svg {
+  width: 100%;
+  max-height: 100%;
+}
+
+.map-route {
+  stroke: #555;
+  stroke-width: 3;
+}
+
+.map-town {
+  fill: #2b2f45;
+  stroke: #999;
+  stroke-width: 2;
+}
+
+.map-town.earned {
+  fill: #4a8f52;
+  stroke: #6fc97a;
+}
+
+.map-town.here {
+  stroke: #f2d675;
+  stroke-width: 3;
+}
+
+.map-check {
+  fill: #fff;
+  font-size: 9px;
+  font-weight: bold;
+  text-anchor: middle;
+  pointer-events: none;
+}
+
+.map-label {
+  fill: #e6e6e6;
+  font-size: 11px;
+  text-anchor: middle;
+}
+
+.map-label.here {
+  fill: #f2d675;
+  font-weight: bold;
+}
+
