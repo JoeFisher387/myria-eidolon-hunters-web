@@ -30,6 +30,12 @@ export class BattleScene implements Scene {
   private onEnd: (result: BattleResult) => void;
   private ended = false;
 
+  /** While true, both move/action buttons are hidden and the keyboard confirm/cancel/move
+   * handlers are inert - the player watches each queued log line land in turn (one per attacker,
+   * plus status/faint lines) instead of the whole exchange dumping onto screen at once. */
+  private revealing = false;
+  private static readonly LOG_REVEAL_DELAY_MS = 1100;
+
   // Arrow-key navigation over whichever buttons are currently on screen (mouse/tap keeps working
   // unchanged - this just calls the same button's own click handler).
   private focusables: HTMLButtonElement[] = [];
@@ -80,6 +86,7 @@ export class BattleScene implements Scene {
   }
 
   update(_dt: number, input: InputManager): void {
+    if (this.revealing) return;
     if (!this.inputPrimed) {
       // The same keypress that opened this battle (e.g. Space to challenge a Gym) is often still
       // physically held on this first frame - seed from it instead of reading it as a fresh
@@ -179,6 +186,41 @@ export class BattleScene implements Scene {
     this.logEl.scrollTop = this.logEl.scrollHeight;
   }
 
+  /** Clears the log and reveals it one line at a time with a forced pause between each, so the
+   * player watches their move land, then the foe's, then any status/faint lines, rather than
+   * seeing the whole exchange appear at once. Hides the move/action buttons for the duration -
+   * onComplete is responsible for bringing them back. */
+  private beginLogReveal(lines: string[], onComplete: () => void): void {
+    this.logEl.innerHTML = "";
+    this.moveGridEl.innerHTML = "";
+    this.actionsEl.innerHTML = "";
+    this.focusables = [];
+
+    if (lines.length === 0) {
+      onComplete();
+      return;
+    }
+
+    this.revealing = true;
+    let i = 0;
+    const showNext = () => {
+      const p = document.createElement("div");
+      p.textContent = lines[i];
+      this.logEl.appendChild(p);
+      this.logEl.scrollTop = this.logEl.scrollHeight;
+      i += 1;
+      if (i < lines.length) {
+        setTimeout(showNext, BattleScene.LOG_REVEAL_DELAY_MS);
+      } else {
+        setTimeout(() => {
+          this.revealing = false;
+          onComplete();
+        }, BattleScene.LOG_REVEAL_DELAY_MS);
+      }
+    };
+    showNext();
+  }
+
   private button(text: string, className: string, onClick: () => void): HTMLButtonElement {
     const btn = document.createElement("button");
     btn.textContent = text;
@@ -266,42 +308,44 @@ export class BattleScene implements Scene {
     consumeItem(this.state, itemId, 1);
     const wild = this.session.opponent;
     const result = this.session.attemptCapture(itemId, computeCaptureChance);
-    this.renderLog(result.log);
-    if (result.success) {
-      const owned: EidolonInstance = {
-        instanceId: nextInstanceId(),
-        speciesId: wild.speciesId,
-        level: wild.level,
-        experience: wild.experience,
-        stats: wild.stats,
-        currentHP: wild.currentHP,
-        moves: wild.moves,
-        statusEffect: wild.statusEffect,
-        captureTimestamp: Date.now(),
-      };
-      const destination = addToParty(this.state, owned);
-      this.state.caughtSpecies.add(wild.speciesId);
-      this.finish({ outcome: "Captured", destination });
-    } else {
-      this.renderActions();
-      this.renderMoveGrid();
-      this.refreshFocusables();
-    }
+    this.beginLogReveal(result.log, () => {
+      if (result.success) {
+        const owned: EidolonInstance = {
+          instanceId: nextInstanceId(),
+          speciesId: wild.speciesId,
+          level: wild.level,
+          experience: wild.experience,
+          stats: wild.stats,
+          currentHP: wild.currentHP,
+          moves: wild.moves,
+          statusEffect: wild.statusEffect,
+          captureTimestamp: Date.now(),
+        };
+        const destination = addToParty(this.state, owned);
+        this.state.caughtSpecies.add(wild.speciesId);
+        this.finish({ outcome: "Captured", destination });
+      } else {
+        this.renderActions();
+        this.renderMoveGrid();
+        this.refreshFocusables();
+      }
+    });
   }
 
   private handleAction(run: () => BattleActionResult): void {
     const result = run();
-    this.renderLog(result.log);
-    this.renderActions();
-    this.renderMoveGrid();
-    this.refreshFocusables();
-    if (this.session.status === "Ended" && result.outcome) {
-      this.finish({
-        outcome: result.outcome,
-        evolved: result.evolved,
-        crownsWon: result.outcome === "Won" ? this.session.accumulatedCrowns : undefined,
-      });
-    }
+    this.beginLogReveal(result.log, () => {
+      this.renderActions();
+      this.renderMoveGrid();
+      this.refreshFocusables();
+      if (this.session.status === "Ended" && result.outcome) {
+        this.finish({
+          outcome: result.outcome,
+          evolved: result.evolved,
+          crownsWon: result.outcome === "Won" ? this.session.accumulatedCrowns : undefined,
+        });
+      }
+    });
   }
 
   private finish(result: BattleResult): void {
