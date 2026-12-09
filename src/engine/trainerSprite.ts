@@ -8,7 +8,22 @@ const SHIRT_SHADE = "#244f80";
 const PANTS = "#3a3a44";
 const HAIR = "#4a2f20";
 
-export function drawTrainerSprite(ctx: CanvasRenderingContext2D, cx: number, cy: number, size: number, facing: Direction): void {
+export interface TrainerPalette {
+  shirt: string;
+  shirtShade: string;
+}
+
+const DEFAULT_PALETTE: TrainerPalette = { shirt: SHIRT, shirtShade: SHIRT_SHADE };
+
+/** `palette` lets NPCs (shopkeeper/nurse/gym leader) reuse this same sprite with a different shirt color. */
+export function drawTrainerSprite(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  size: number,
+  facing: Direction,
+  palette: TrainerPalette = DEFAULT_PALETTE,
+): void {
   const s = size;
 
   ctx.beginPath();
@@ -25,7 +40,7 @@ export function drawTrainerSprite(ctx: CanvasRenderingContext2D, cx: number, cy:
   ctx.fillRect(s * 0.03, s * 0.18, s * 0.13, s * 0.26);
 
   // Body / shirt
-  ctx.fillStyle = facing === "Left" ? SHIRT_SHADE : SHIRT;
+  ctx.fillStyle = facing === "Left" ? palette.shirtShade : palette.shirt;
   ctx.beginPath();
   ctx.moveTo(-s * 0.26, s * 0.2);
   ctx.lineTo(-s * 0.22, -s * 0.12);
@@ -38,7 +53,7 @@ export function drawTrainerSprite(ctx: CanvasRenderingContext2D, cx: number, cy:
   ctx.stroke();
 
   // Arms
-  ctx.fillStyle = facing === "Left" ? SHIRT_SHADE : SHIRT;
+  ctx.fillStyle = facing === "Left" ? palette.shirtShade : palette.shirt;
   ctx.fillRect(-s * 0.32, -s * 0.05, s * 0.1, s * 0.22);
   ctx.fillRect(s * 0.22, -s * 0.05, s * 0.1, s * 0.22);
 

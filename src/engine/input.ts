@@ -23,22 +23,31 @@ export class InputManager {
 
   constructor() {
     window.addEventListener("keydown", (e) => {
-      if (!this.held.has(e.key)) {
-        for (const listener of this.pressListeners) listener(e.key);
-      }
-      this.held.add(e.key);
+      this.press(e.key);
       if (DIRECTION_KEYS[e.key] || e.key === " " || e.key === "Escape" || e.key.startsWith("Arrow")) {
         e.preventDefault();
       }
     });
     window.addEventListener("keyup", (e) => {
-      this.held.delete(e.key);
+      this.release(e.key);
     });
     window.addEventListener("blur", () => this.held.clear());
   }
 
   onPress(listener: (key: string) => void): void {
     this.pressListeners.push(listener);
+  }
+
+  /** Marks a key held and fires the press edge - shared by real keydown events and synthetic on-screen touch controls. */
+  press(key: string): void {
+    if (!this.held.has(key)) {
+      for (const listener of this.pressListeners) listener(key);
+    }
+    this.held.add(key);
+  }
+
+  release(key: string): void {
+    this.held.delete(key);
   }
 
   isHeld(key: string): boolean {

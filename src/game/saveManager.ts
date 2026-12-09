@@ -19,6 +19,8 @@ interface SavedGameState {
   crowns: number;
   seenSpecies: string[];
   caughtSpecies: string[];
+  defeatedTrainers?: string[]; // optional: absent in saves from before route trainers existed
+  collectedPickups?: string[]; // optional: absent in saves from before ground item pickups existed
 }
 
 export function saveGame(state: GameState): void {
@@ -35,6 +37,8 @@ export function saveGame(state: GameState): void {
     crowns: state.crowns,
     seenSpecies: Array.from(state.seenSpecies),
     caughtSpecies: Array.from(state.caughtSpecies),
+    defeatedTrainers: Array.from(state.defeatedTrainers),
+    collectedPickups: Array.from(state.collectedPickups),
   };
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(saved));
@@ -70,6 +74,8 @@ export function loadGame(): GameState | undefined {
       crowns: saved.crowns,
       seenSpecies: new Set(saved.seenSpecies),
       caughtSpecies: new Set(saved.caughtSpecies),
+      defeatedTrainers: new Set(saved.defeatedTrainers ?? []),
+      collectedPickups: new Set(saved.collectedPickups ?? []),
       nextInstanceSeq: 0,
     };
   } catch {

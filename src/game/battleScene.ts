@@ -15,6 +15,7 @@ export interface BattleResult {
   outcome: BattleOutcome;
   destination?: "Party" | "Storage";
   evolved?: { from: string; to: string };
+  crownsWon?: number;
 }
 
 export class BattleScene implements Scene {
@@ -291,7 +292,11 @@ export class BattleScene implements Scene {
     this.renderMoveGrid();
     this.refreshFocusables();
     if (this.session.status === "Ended" && result.outcome) {
-      this.finish({ outcome: result.outcome, evolved: result.evolved });
+      this.finish({
+        outcome: result.outcome,
+        evolved: result.evolved,
+        crownsWon: result.outcome === "Won" ? this.session.accumulatedCrowns : undefined,
+      });
     }
   }
 

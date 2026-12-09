@@ -460,3 +460,79 @@ canvas {
   font-weight: bold;
 }
 
+.touch-controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  padding: 0 14px;
+  z-index: 12;
+  pointer-events: none;
+}
+
+.touch-controls.hidden {
+  display: none;
+}
+
+.dpad {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  pointer-events: auto;
+}
+
+.dpad-btn {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  background: rgba(20, 15, 10, 0.75);
+  border: 2px solid #f2d675;
+  border-radius: 8px;
+  color: #f2d675;
+  font-size: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+
+.dpad-btn.up {
+  top: 0;
+  left: 44px;
+}
+
+.dpad-btn.down {
+  top: 88px;
+  left: 44px;
+}
+
+.dpad-btn.left {
+  top: 44px;
+  left: 0;
+}
+
+.dpad-btn.right {
+  top: 44px;
+  left: 88px;
+}
+
+.action-btn-touch {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  background: rgba(74, 143, 82, 0.85);
+  border: 2px solid #6fc97a;
+  color: #fff;
+  font-size: 15px;
+  font-weight: bold;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: pointer;
+}
+

@@ -8,6 +8,7 @@
 
 import { CITIES, STORY_SPINE_ORDER, WORLD_EDGES } from "../data/worldGraph";
 import { Tilemap } from "../engine/tilemap";
+import { getEncounterTable } from "../data/encounterTables";
 
 const SCALE = 1 / 8;
 const TOWN_RADIUS = 6;
@@ -36,11 +37,33 @@ export interface RouteInfo {
   encounterProfileId?: string;
 }
 
+/** A trainer that paces back and forth between two points on a route - one per route edge. */
+export interface TrainerSpawn {
+  id: string; // = edgeId; stable so a win can be remembered across saves
+  displayName: string;
+  team: { speciesId: string; level: number }[];
+  patrolA: { x: number; y: number };
+  patrolB: { x: number; y: number };
+}
+
+/** A one-time item lying on the ground along a route. */
+export interface PickupSpawn {
+  id: string;
+  itemId: string;
+  quantity: number;
+  tile: { x: number; y: number };
+}
+
 export interface GeneratedWorld {
   tilemap: Tilemap;
   towns: Map<string, TownInfo>;
   routesByEdgeId: Map<string, RouteInfo>;
+  trainers: TrainerSpawn[];
+  pickups: PickupSpawn[];
 }
+
+const TRAINER_NAMES = ["Scout Mira", "Ranger Odo", "Camper Lio", "Hiker Bram", "Trekker Yuna", "Forager Kai", "Wanderer Sol", "Pathfinder Ren", "Drifter Nix"];
+const PICKUP_ITEM_POOL = ["ITEM_POTION", "ITEM_STANDARD_CAPSULE"];
 
 function worldToTile(x: number, z: number, originX: number, originZ: number): { x: number; y: number } {
   return { x: Math.round(x * SCALE) - originX, y: Math.round(z * SCALE) - originZ };
@@ -56,20 +79,23 @@ function stampCircle(tilemap: Tilemap, cx: number, cy: number, radius: number, t
   }
 }
 
-/**
- * Stamps a whole walkable field along a route: a wide band of wild-encounter Grass (the actual
- * "where do I train" space, à la a classic handheld RPG's tall grass) with a narrower dirt Route
- * path running down the middle of it so the way through is still readable. Both carry the edge's
- * id, so either one rolls wild encounters and is blocked by the same badge gate.
- */
-function stampRoute(tilemap: Tilemap, x0: number, y0: number, x1: number, y1: number, edgeId: string) {
+function lineTiles(x0: number, y0: number, x1: number, y1: number): Array<{ cx: number; cy: number }> {
   const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0)));
   const centers: Array<{ cx: number; cy: number }> = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
     centers.push({ cx: Math.round(x0 + (x1 - x0) * t), cy: Math.round(y0 + (y1 - y0) * t) });
   }
+  return centers;
+}
 
+/**
+ * Stamps a whole walkable field along a route: a wide band of wild-encounter Grass (the actual
+ * "where do I train" space, à la a classic handheld RPG's tall grass) with a narrower dirt Route
+ * path running down the middle of it so the way through is still readable. Both carry the edge's
+ * id, so either one rolls wild encounters and is blocked by the same badge gate.
+ */
+function stampRoute(tilemap: Tilemap, centers: Array<{ cx: number; cy: number }>, edgeId: string) {
   for (const { cx, cy } of centers) {
     for (let dy = -ROUTE_FIELD_HALF_WIDTH; dy <= ROUTE_FIELD_HALF_WIDTH; dy++) {
       for (let dx = -ROUTE_FIELD_HALF_WIDTH; dx <= ROUTE_FIELD_HALF_WIDTH; dx++) {
@@ -116,13 +142,16 @@ export function generateWorld(): GeneratedWorld {
 
   // Routes first, so towns always draw cleanly on top at their junctions.
   const routesByEdgeId = new Map<string, RouteInfo>();
+  const trainers: TrainerSpawn[] = [];
+  const pickups: PickupSpawn[] = [];
   const spineEdgeIds = new Set(WORLD_EDGES.filter((e) => e.id.startsWith("EDGE_SPINE_")).map((e) => e.id));
   for (const edge of WORLD_EDGES) {
     if (!spineEdgeIds.has(edge.id)) continue;
     const from = cityTile.get(edge.fromNodeId);
     const to = cityTile.get(edge.toNodeId);
     if (!from || !to) continue; // The final spine step (Boreas -> Olympion) isn't a city; skip for this v1 overworld.
-    stampRoute(tilemap, from.x, from.y, to.x, to.y, edge.id);
+    const centers = lineTiles(from.x, from.y, to.x, to.y);
+    stampRoute(tilemap, centers, edge.id);
     routesByEdgeId.set(edge.id, {
       edgeId: edge.id,
       fromCityId: edge.fromNodeId,
@@ -130,6 +159,33 @@ export function generateWorld(): GeneratedWorld {
       requiredBadgeCount: edge.requiredBadgeCount,
       encounterProfileId: edge.encounterProfileId,
     });
+
+    // One wandering trainer per route, pacing a short stretch near its middle third.
+    const table = edge.encounterProfileId ? getEncounterTable(edge.encounterProfileId) : undefined;
+    if (table && centers.length >= 6) {
+      const dominant = [...table.entries].sort((a, b) => b.weight - a.weight).slice(0, 2);
+      const level = table.levelRangeDefault[1];
+      const idxA = Math.floor(centers.length * 0.4);
+      const idxB = Math.min(centers.length - 1, idxA + 3);
+      trainers.push({
+        id: edge.id,
+        displayName: TRAINER_NAMES[trainers.length % TRAINER_NAMES.length],
+        team: dominant.map((e) => ({ speciesId: e.speciesId, level })),
+        patrolA: { x: centers[idxA].cx, y: centers[idxA].cy },
+        patrolB: { x: centers[idxB].cx, y: centers[idxB].cy },
+      });
+    }
+
+    // One item lying on the ground near the route's far end, away from the trainer's patrol.
+    if (centers.length >= 4) {
+      const idx = Math.floor(centers.length * 0.75);
+      pickups.push({
+        id: `PICKUP_${edge.id}`,
+        itemId: PICKUP_ITEM_POOL[pickups.length % PICKUP_ITEM_POOL.length],
+        quantity: 1,
+        tile: { x: centers[idx].cx, y: centers[idx].cy },
+      });
+    }
   }
 
   const towns = new Map<string, TownInfo>();
@@ -147,7 +203,7 @@ export function generateWorld(): GeneratedWorld {
     });
   }
 
-  return { tilemap, towns, routesByEdgeId };
+  return { tilemap, towns, routesByEdgeId, trainers, pickups };
 }
 
 /** Index of story-spine position (1-based) for a city, or undefined if not on the spine. */

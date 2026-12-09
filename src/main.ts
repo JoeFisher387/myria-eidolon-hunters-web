@@ -9,7 +9,9 @@ import { MainMenu } from "./game/mainMenu";
 import { PauseMenu } from "./game/pauseMenu";
 import { MapScreen } from "./game/mapScreen";
 import { SettingsMenu } from "./game/settingsMenu";
-import { createNewGameState, addToParty, firstLivingPartyIndex, type GameState } from "./game/gameState";
+import { BuildingInteriorScene, type BuildingKind } from "./game/buildingInteriorScene";
+import { TouchControls } from "./game/touchControls";
+import { createNewGameState, addToParty, addItem, firstLivingPartyIndex, type GameState } from "./game/gameState";
 import { loadGame, saveGame, hasSave, clearSave } from "./game/saveManager";
 import { createInstance } from "./battle/progression";
 import { BattleSession } from "./battle/battleSession";
@@ -49,9 +51,14 @@ function startGame(state: GameState, isNewGame: boolean): void {
 
   const game = new Game(canvas);
   let anyMenuOpen = false;
+  // Whichever of the overworld or a building interior is currently active - a DOM menu opening
+  // locks input on that one, since only it (not the other) is actually being updated/rendered.
+  let currentMovementScene: { setInputLocked(locked: boolean): void } = {
+    setInputLocked: () => {}, // Replaced once `overworld` exists below; movement can't happen before then anyway.
+  };
   function onMenuVisibilityChange(visible: boolean): void {
     anyMenuOpen = visible;
-    overworld.setInputLocked(visible);
+    currentMovementScene.setInputLocked(visible);
   }
   const inventoryMenu = new InventoryMenu(state, gameContainer, onMenuVisibilityChange);
   const shopMenu = new ShopMenu(state, gameContainer, onMenuVisibilityChange);
@@ -60,15 +67,25 @@ function startGame(state: GameState, isNewGame: boolean): void {
 
   function returnToOverworld(): void {
     inBattle = false;
-    menuIconButton.classList.remove("hidden");
+    currentMovementScene = overworld;
+    setMobileControlsHidden(false);
     game.setScene(overworld);
     saveGame(state);
   }
 
-  function finishBattle(result: BattleResult, badgeId?: string): void {
-    if (result.outcome === "Won" && badgeId) {
-      state.badges.add(badgeId);
-      showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
+  function finishBattle(result: BattleResult, badgeId?: string, trainerEdgeId?: string): void {
+    if (result.outcome === "Won") {
+      if (trainerEdgeId) state.defeatedTrainers.add(trainerEdgeId);
+      if (result.crownsWon) state.crowns += result.crownsWon;
+
+      if (badgeId) {
+        state.badges.add(badgeId);
+        showToast(`You earned a Gym Badge! (${state.badges.size}/10)`);
+      } else if (result.crownsWon) {
+        showToast(`You won the battle and earned ${result.crownsWon} Crowns!`);
+      } else {
+        showToast("You won the battle!");
+      }
     } else if (result.outcome === "Captured") {
       showToast(result.destination === "Storage" ? "Added to your storage (party is full)!" : "Added to your party!");
     } else if (result.outcome === "Lost") {
@@ -77,6 +94,8 @@ function startGame(state: GameState, isNewGame: boolean): void {
         const species = getSpecies(p.speciesId);
         p.currentHP = Math.max(p.currentHP, Math.floor(species.baseStats.HP * 0.1) || 1);
       }
+    } else if (result.outcome === "Fled") {
+      showToast("Got away safely!");
     }
     if (result.evolved) {
       showToast(`Evolved into ${getSpecies(result.evolved.to).displayName}!`);
@@ -95,36 +114,76 @@ function startGame(state: GameState, isNewGame: boolean): void {
       }
       state.seenSpecies.add(wild.speciesId);
       inBattle = true;
-      menuIconButton.classList.add("hidden");
+      setMobileControlsHidden(true);
       const session = new BattleSession(state.party, playerIndex, [wild], "Wild", "Random");
       const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result));
       game.setScene(battle);
     },
     onGymChallenge: (cityId) => {
-      const { session, reason } = startGymBattle(state, cityId);
-      if (!session) {
-        if (reason === "BadgeAlreadyEarned") showToast(`You've already beaten ${cityDisplayName(cityId)}'s Gym.`);
-        else if (reason === "NoUsableEidolon") showToast("Your party has no usable Eidolon! Visit a Revival Center.");
-        else showToast(`This Gym isn't ready yet.`);
+      const town = world.towns.get(cityId);
+      if (!town) return;
+      enterBuilding("Gym", cityId, town.gymTile, () => {
+        const { session, reason } = startGymBattle(state, cityId);
+        if (!session) {
+          if (reason === "BadgeAlreadyEarned") showToast(`You've already beaten ${cityDisplayName(cityId)}'s Gym.`);
+          else if (reason === "NoUsableEidolon") showToast("Your party has no usable Eidolon! Visit a Revival Center.");
+          else showToast(`This Gym isn't ready yet.`);
+          return;
+        }
+        inBattle = true;
+        setMobileControlsHidden(true);
+        const badgeId = session.rewards?.badgeId;
+        const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, badgeId));
+        game.setScene(battle);
+      });
+    },
+    onShop: (cityId) => {
+      const town = world.towns.get(cityId);
+      if (!town) return;
+      enterBuilding("Shop", cityId, town.shopTile, () => shopMenu.open(cityId));
+    },
+    onHealing: (cityId) => {
+      const town = world.towns.get(cityId);
+      if (!town) return;
+      enterBuilding("Healing", cityId, town.healingTile, () => healingMenu.open(cityDisplayName(cityId)));
+    },
+    onTrainerBattle: (trainer) => {
+      const playerIndex = firstLivingPartyIndex(state);
+      if (playerIndex === -1) {
+        showToast("Your party has no usable Eidolon! Visit a Revival Center.");
         return;
       }
       inBattle = true;
-      menuIconButton.classList.add("hidden");
-      const badgeId = session.rewards?.badgeId;
-      const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, badgeId));
+      setMobileControlsHidden(true);
+      const opponentTeam = trainer.team.map((m) => createInstance(m.speciesId, m.level));
+      const session = new BattleSession(state.party, playerIndex, opponentTeam, "Trainer", "Strongest");
+      const battle = new BattleScene(state, session, gameContainer, (result) => finishBattle(result, undefined, trainer.id));
       game.setScene(battle);
     },
-    onShop: (cityId) => {
-      shopMenu.open(cityId);
-    },
-    onHealing: (cityId) => {
-      healingMenu.open(cityDisplayName(cityId));
-    },
+    onPickupItem: (itemId, quantity) => addItem(state, itemId, quantity),
     onToast: showToast,
   };
 
   const overworld = new OverworldScene(state, callbacks);
+  currentMovementScene = overworld;
   const world = overworld.getWorld();
+
+  const BUILDING_TITLES: Record<BuildingKind, string> = { Shop: "Shop", Healing: "Revival Center", Gym: "Gym" };
+
+  /** Swaps to a small interior room for the given building; exits back outside just south of its door. */
+  function enterBuilding(kind: BuildingKind, cityId: string, doorTile: { x: number; y: number }, onApproachNpc: () => void): void {
+    const interior = new BuildingInteriorScene(kind, `${cityDisplayName(cityId)} ${BUILDING_TITLES[kind]}`, {
+      onApproachNpc,
+      onExit: () => {
+        state.playerTileX = doorTile.x;
+        state.playerTileY = doorTile.y + 1;
+        currentMovementScene = overworld;
+        game.setScene(overworld);
+      },
+    });
+    currentMovementScene = interior;
+    game.setScene(interior);
+  }
 
   if (isNewGame) {
     // Fresh save: start the player at Myria's town center.
@@ -175,6 +234,15 @@ function startGame(state: GameState, isNewGame: boolean): void {
   menuIconButton.title = "Menu";
   menuIconButton.onclick = () => toggleGameMenu();
   gameContainer.appendChild(menuIconButton);
+
+  const touchControls = new TouchControls(gameContainer, game.input);
+
+  /** Hidden during battle - BattleScene has its own full-size tappable buttons, and the D-pad/menu
+   * icon would otherwise sit on top of them. */
+  function setMobileControlsHidden(hidden: boolean): void {
+    menuIconButton.classList.toggle("hidden", hidden);
+    touchControls.setHidden(hidden);
+  }
 
   game.setScene(overworld);
   game.start();

@@ -23,6 +23,9 @@ export interface GameState {
   seenSpecies: Set<string>;
   caughtSpecies: Set<string>;
 
+  defeatedTrainers: Set<string>; // route trainer ids (one per route edge), beaten and gone for good
+  collectedPickups: Set<string>; // ground item pickup ids, collected and gone for good
+
   nextInstanceSeq: number;
 }
 
@@ -46,6 +49,8 @@ export function createNewGameState(): GameState {
     crowns: GameConfig.STARTING_CROWNS,
     seenSpecies: new Set(),
     caughtSpecies: new Set(),
+    defeatedTrainers: new Set(),
+    collectedPickups: new Set(),
     nextInstanceSeq: 0,
   };
 }
