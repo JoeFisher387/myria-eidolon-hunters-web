@@ -1,6 +1,6 @@
 /** A simple tile grid: generic storage + helpers shared by the generator and the overworld renderer. */
 
-export const TILE_SIZE = 32;
+export const TILE_SIZE = 48;
 
 export type TerrainTile = "Void" | "Grass" | "Route" | "TownFloor" | "Water" | "Wall";
 

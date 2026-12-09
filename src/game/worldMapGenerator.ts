@@ -9,10 +9,13 @@
 import { CITIES, STORY_SPINE_ORDER, WORLD_EDGES } from "../data/worldGraph";
 import { Tilemap } from "../engine/tilemap";
 
-const SCALE = 1 / 20;
-const TOWN_RADIUS = 3;
-const ROUTE_HALF_WIDTH = 1;
-const MARGIN = 6;
+const SCALE = 1 / 8;
+const TOWN_RADIUS = 6;
+/** The walkable grass field flanking each route - this is the "where do I grind wild encounters" space. */
+const ROUTE_FIELD_HALF_WIDTH = 5;
+/** A narrower dirt path running down the middle of that field, for a readable route through the grass. */
+const ROUTE_PATH_HALF_WIDTH = 1;
+const MARGIN = 10;
 
 export interface TownInfo {
   cityId: string;
@@ -53,18 +56,40 @@ function stampCircle(tilemap: Tilemap, cx: number, cy: number, radius: number, t
   }
 }
 
+/**
+ * Stamps a whole walkable field along a route: a wide band of wild-encounter Grass (the actual
+ * "where do I train" space, à la a classic handheld RPG's tall grass) with a narrower dirt Route
+ * path running down the middle of it so the way through is still readable. Both carry the edge's
+ * id, so either one rolls wild encounters and is blocked by the same badge gate.
+ */
 function stampRoute(tilemap: Tilemap, x0: number, y0: number, x1: number, y1: number, edgeId: string) {
   const steps = Math.max(1, Math.round(Math.hypot(x1 - x0, y1 - y0)));
+  const centers: Array<{ cx: number; cy: number }> = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    const cx = Math.round(x0 + (x1 - x0) * t);
-    const cy = Math.round(y0 + (y1 - y0) * t);
-    for (let dy = -ROUTE_HALF_WIDTH; dy <= ROUTE_HALF_WIDTH; dy++) {
-      for (let dx = -ROUTE_HALF_WIDTH; dx <= ROUTE_HALF_WIDTH; dx++) {
+    centers.push({ cx: Math.round(x0 + (x1 - x0) * t), cy: Math.round(y0 + (y1 - y0) * t) });
+  }
+
+  for (const { cx, cy } of centers) {
+    for (let dy = -ROUTE_FIELD_HALF_WIDTH; dy <= ROUTE_FIELD_HALF_WIDTH; dy++) {
+      for (let dx = -ROUTE_FIELD_HALF_WIDTH; dx <= ROUTE_FIELD_HALF_WIDTH; dx++) {
         const px = cx + dx;
         const py = cy + dy;
         const existing = tilemap.get(px, py);
         if (existing && existing.terrain === "Void") {
+          tilemap.set(px, py, { terrain: "Grass", edgeId });
+        }
+      }
+    }
+  }
+  // Second pass so the dirt path always wins over grass where the two overlap.
+  for (const { cx, cy } of centers) {
+    for (let dy = -ROUTE_PATH_HALF_WIDTH; dy <= ROUTE_PATH_HALF_WIDTH; dy++) {
+      for (let dx = -ROUTE_PATH_HALF_WIDTH; dx <= ROUTE_PATH_HALF_WIDTH; dx++) {
+        const px = cx + dx;
+        const py = cy + dy;
+        const existing = tilemap.get(px, py);
+        if (existing && existing.terrain === "Grass" && existing.edgeId === edgeId) {
           tilemap.set(px, py, { terrain: "Route", edgeId });
         }
       }
@@ -116,9 +141,9 @@ export function generateWorld(): GeneratedWorld {
       displayName: city.displayName,
       tileX: tile.x,
       tileY: tile.y,
-      gymTile: { x: tile.x + 2, y: tile.y },
-      shopTile: { x: tile.x - 2, y: tile.y - 1 },
-      healingTile: { x: tile.x - 2, y: tile.y + 1 },
+      gymTile: { x: tile.x + 4, y: tile.y },
+      shopTile: { x: tile.x - 4, y: tile.y - 2 },
+      healingTile: { x: tile.x - 4, y: tile.y + 2 },
     });
   }
 

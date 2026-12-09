@@ -130,12 +130,19 @@ const callbacks: OverworldCallbacks = {
 };
 
 const overworld = new OverworldScene(state, callbacks);
+const world = overworld.getWorld();
 
 if (!hadSave) {
   // Fresh save: start the player at Myria's town center.
-  const myriaTown = overworld.getWorld().towns.get("CITY_MYRIA")!;
+  const myriaTown = world.towns.get("CITY_MYRIA")!;
   state.playerTileX = myriaTown.tileX;
   state.playerTileY = myriaTown.tileY;
+} else if (!world.tilemap.isWalkable(state.playerTileX, state.playerTileY)) {
+  // World geometry (tile scale/town size) can change between releases; an old save's coordinates
+  // may no longer land anywhere walkable, so fall back to the town the player was last in.
+  const home = world.towns.get(state.currentCityId) ?? world.towns.get("CITY_MYRIA")!;
+  state.playerTileX = home.tileX;
+  state.playerTileY = home.tileY;
 }
 
 game.setScene(overworld);

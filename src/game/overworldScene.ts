@@ -125,7 +125,7 @@ export class OverworldScene implements Scene {
       }
     }
 
-    if (tile.terrain === "Route" && tile.edgeId) {
+    if ((tile.terrain === "Route" || tile.terrain === "Grass") && tile.edgeId) {
       const route = this.world.routesByEdgeId.get(tile.edgeId);
       if (route?.encounterProfileId && Math.random() < ENCOUNTER_CHANCE_PER_STEP) {
         const table = getEncounterTable(route.encounterProfileId);
